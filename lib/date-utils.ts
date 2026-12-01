@@ -44,7 +44,7 @@ export function dateToWords(isoDate: string): string {
     const day = d.getDate();
     const month = d.getMonth();
     const year = d.getFullYear();
-    return `${ordinals[String(day)]} ${months[month]} ${numberToWords(year)}`;
+    return `${ordinals[String(day)]} ${months[month]}, ${numberToWords(year)}`;
 }
 
 export function formatDateIndian(isoDate: string): string {

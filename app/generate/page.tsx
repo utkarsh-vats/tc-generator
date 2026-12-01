@@ -1,12 +1,24 @@
 // /app/generate/page.tsx
 
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { InputGroup } from "@/components/ui/input-group";
 import { SelectGroup } from "@/components/ui/select-group";
+import { SelectWithOther } from "@/components/ui/select-with-other";
 import { getDefaults } from "@/lib/defaults";
-import { saveSchoolInfo, loadSavedSchools, SavedSchools } from "@/lib/storage";
-import { generateAcknowledgement } from "@/lib/acknowledgement";
+import {
+	loadSchools,
+	saveSchool,
+	loadLocalSchools,
+	saveLocalSchools,
+	errorMessage,
+	SavedSchools,
+} from "@/lib/storage";
+import { getSupabase } from "@/lib/supabase";
+import { TEMPLATES } from "@/lib/templates";
+import { downloadTC, squarePng, FORMATS, Format } from "@/lib/export";
+import { TCPage } from "@/components/tc-page";
 import {
 	TCData,
 	BOARDS,
@@ -14,26 +26,46 @@ import {
 	GENDERS,
 	RESULTS,
 	PRINTED_PARENT,
+	MEDIUMS,
+	RECOGNITION_STATUSES,
 } from "@/lib/types";
 
 const GenerateTCPage = () => {
+	const router = useRouter();
 	const [tcData, setTcData] = useState<TCData>(getDefaults());
 	const [savedSchools, setSavedSchools] = useState<SavedSchools>([]);
 	const [showSchoolModal, setShowSchoolModal] = useState(false);
+	const [format, setFormat] = useState<Format>("PDF");
+	const [downloading, setDownloading] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [localCount, setLocalCount] = useState(0); // schools left in this browser to import
+	const frontRef = useRef<HTMLDivElement>(null);
+	const backRef = useRef<HTMLDivElement>(null);
+	const layout = TEMPLATES.slc.build(tcData);
 
 	useEffect(() => {
-		const initializeDashboard = () => {
-			const schools = loadSavedSchools() || [];
-			setSavedSchools(schools);
+		const initializeDashboard = async () => {
+			const {
+				data: { session },
+			} = await getSupabase().auth.getSession();
+			if (!session) return router.replace("/login");
 
-			if (schools.length === 0) {
-				setShowSchoolModal(true);
-			} else {
+			const schools = await loadSchools();
+			const local = loadLocalSchools().length;
+			setSavedSchools(schools);
+			setLocalCount(local);
+
+			if (schools.length > 0) {
 				setTcData((prev) => ({ ...prev, school: schools[0] }));
+			} else if (local === 0) {
+				setShowSchoolModal(true);
 			}
 		};
-		initializeDashboard();
-	}, []);
+		initializeDashboard().catch((e) => {
+			console.error("Loading schools failed:", e);
+			alert(`Could not load your schools: ${errorMessage(e)}`);
+		});
+	}, [router]);
 
 	const updateSchool = (
 		field: keyof TCData["school"],
@@ -79,10 +111,83 @@ const GenerateTCPage = () => {
 		setShowSchoolModal(true);
 	};
 
-	const handleSaveSchoolModal = () => {
-		saveSchoolInfo(tcData.school);
-		setSavedSchools(loadSavedSchools() || []);
-		setShowSchoolModal(false);
+	const handleSaveSchoolModal = async () => {
+		if (!tcData.school.schoolName.trim()) return alert("School name is required.");
+		setSaving(true);
+		try {
+			const saved = await saveSchool(tcData.school);
+			setTcData((prev) => ({ ...prev, school: saved }));
+			setSavedSchools((prev) =>
+				prev.some((s) => s.schoolID === saved.schoolID)
+					? prev.map((s) => (s.schoolID === saved.schoolID ? saved : s))
+					: [...prev, saved],
+			);
+			setShowSchoolModal(false);
+		} catch (e) {
+			console.error("Saving school failed:", e);
+			alert(`Could not save the school: ${errorMessage(e)}`);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	// One-time move of schools saved in this browser (pre-Supabase) to the account
+	const handleImportLocal = async () => {
+		setSaving(true);
+		try {
+			// Each imported school is dropped from the browser right away, so a retry never duplicates it
+			const remaining = loadLocalSchools();
+			while (remaining.length) {
+				const s = remaining[0];
+				const logo = s.schoolLogoUrl?.startsWith("data:") ? s.schoolLogoUrl : "";
+				await saveSchool({ ...s, schoolID: "", schoolLogoUrl: logo });
+				remaining.shift();
+				saveLocalSchools(remaining);
+				setLocalCount(remaining.length);
+			}
+			const schools = await loadSchools();
+			setSavedSchools(schools);
+			if (schools[0]) setTcData((prev) => ({ ...prev, school: schools[0] }));
+		} catch (e) {
+			console.error("Import failed:", e);
+			alert(`Import failed: ${errorMessage(e)}`);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const handleSignOut = async () => {
+		await getSupabase().auth.signOut();
+		router.replace("/login");
+	};
+
+	const handleLogoUpload = async (file?: File) => {
+		if (!file) return;
+		const url = URL.createObjectURL(file);
+		try {
+			updateSchool("schoolLogoUrl", await squarePng(url));
+		} catch {
+			alert("Could not read that image. Try a PNG or JPG file.");
+		} finally {
+			URL.revokeObjectURL(url);
+		}
+	};
+
+	const handleDownload = async () => {
+		setDownloading(true);
+		try {
+			await downloadTC(
+				format,
+				[layout],
+				[frontRef.current, backRef.current].filter((n) => n !== null),
+				tcData.student.studentName || "TC",
+			);
+		} catch (e) {
+			console.error("Download failed:", e);
+			alert("Download failed. If the logo is a web link, try an uploaded image instead.");
+		} finally {
+			setDownloading(false);
+		}
 	};
 
 	return (
@@ -107,6 +212,12 @@ const GenerateTCPage = () => {
 								disabled={!tcData.school.schoolID} // Prevent editing if no school is selected
 							>
 								Edit Active
+							</button>
+							<button
+								onClick={handleSignOut}
+								className="text-sm text-slate-500 hover:text-red-600 px-3 py-1.5 rounded-md font-semibold transition-colors"
+							>
+								Sign out
 							</button>
 						</div>
 					</div>
@@ -150,6 +261,32 @@ const GenerateTCPage = () => {
 						/>
 					</div>
 				</div>
+				{localCount > 0 && (
+					<div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
+						<p>
+							Import {localCount} school{localCount > 1 ? "s" : ""} saved in this browser
+							to your account?
+						</p>
+						<div className="flex gap-2 shrink-0">
+							<button
+								onClick={() => {
+									setLocalCount(0);
+									if (savedSchools.length === 0) setShowSchoolModal(true);
+								}}
+								className="text-slate-500 hover:text-slate-700 font-semibold px-3 py-1.5"
+							>
+								Not now
+							</button>
+							<button
+								onClick={handleImportLocal}
+								disabled={saving}
+								className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-md transition-colors disabled:opacity-50"
+							>
+								{saving ? "Importing…" : "Import"}
+							</button>
+						</div>
+					</div>
+				)}
 				<div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-10">
 					<div className="mb-6 flex items-center gap-2">
 						<div className="w-1.5 h-6 bg-blue-600 rounded-full"></div>
@@ -211,38 +348,15 @@ const GenerateTCPage = () => {
 							required={true}
 						/>
 						{/* Caste Category */}
-						<div className="flex md:col-span-2 gap-4">
-							<div className="w-1/2">
-								<SelectGroup
-									label="Caste Category"
-									value={tcData.student.casteCategory}
-									onChange={(e) =>
-										updateStudent("casteCategory", e)
-									}
-									options={CASTE_CATEGORIES}
-									required={true}
-								/>
-							</div>
-							<div className="w-1/2">
-								{tcData.student.casteCategory ===
-									CASTE_CATEGORIES[4] && (
-									<InputGroup
-										label="Other Caste Category"
-										value={
-											tcData.student.otherCasteCategory ||
-											""
-										}
-										onChange={(e) =>
-											updateStudent(
-												"otherCasteCategory",
-												e,
-											)
-										}
-										required={false}
-									/>
-								)}
-							</div>
-						</div>
+						<SelectWithOther
+							label="Caste Category"
+							value={tcData.student.casteCategory}
+							onChange={(e) => updateStudent("casteCategory", e)}
+							options={CASTE_CATEGORIES}
+							otherValue={tcData.student.otherCasteCategory || ""}
+							onOtherChange={(e) => updateStudent("otherCasteCategory", e)}
+							required={true}
+						/>
 						<div className="md:col-span-2">
 							<InputGroup
 								label="Address"
@@ -260,6 +374,12 @@ const GenerateTCPage = () => {
 								updateCertificateMeta("admissionNumber", e)
 							}
 							required={true}
+						/>
+						<InputGroup
+							label="PEN"
+							value={tcData.student.pen || ""}
+							onChange={(e) => updateStudent("pen", e)}
+							required={false}
 						/>
 						<InputGroup
 							label="Class of Admission"
@@ -414,22 +534,39 @@ const GenerateTCPage = () => {
 					>
 						Clear Data
 					</button>
-					<button className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-8 rounded-lg shadow-sm transition-colors">
-						Preview TC ✨
-					</button>
+					<div className="flex items-center gap-3">
+						<div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-semibold">
+							{FORMATS.map((f) => (
+								<button
+									key={f}
+									onClick={() => setFormat(f)}
+									className={`px-3 py-2 transition-colors ${format === f ? "bg-slate-800 text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}
+								>
+									{f}
+								</button>
+							))}
+						</div>
+						<button
+							onClick={handleDownload}
+							disabled={downloading}
+							className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm transition-colors disabled:opacity-50"
+						>
+							{downloading ? "Preparing…" : "Download ↓"}
+						</button>
+					</div>
 				</div>
 			</section>
 			{/* Right Section */}
 			<section className="w-full lg:w-7/12 xl:w-3/5 h-auto lg:h-screen bg-slate-200 lg:overflow-y-auto p-4 sm:p-8 text-slate-800 flex flex-col items-center">
-				<div className="bg-white w-full max-w-xl aspect-[1/1.414] shadow-2xl p-8 sm:p-12 flex flex-col border border-slate-200 rounded-sm">
-					<h1 className="text-2xl font-bold text-center mb-8 uppercase underline tracking-wider">
-						Transfer Certificate Preview
-					</h1>
-
-					{/* The Live Data Stream */}
-					<div className="text-lg leading-loose text-justify font-serif">
-						{generateAcknowledgement(tcData)}
+				<div className="flex flex-col gap-8 [zoom:0.45] sm:[zoom:0.7] lg:[zoom:0.6] xl:[zoom:0.75] 2xl:[zoom:0.9]">
+					<div className="shadow-2xl">
+						<TCPage ref={frontRef} layout={layout} />
 					</div>
+					{layout.backPage && (
+						<div className="shadow-2xl">
+							<TCPage ref={backRef} layout={layout} side="back" />
+						</div>
+					)}
 				</div>
 			</section>
 
@@ -464,40 +601,15 @@ const GenerateTCPage = () => {
 								}
 								required={true}
 							/>
-							<div className="flex md:col-span-2 gap-4">
-								<div className="w-1/2">
-									<SelectGroup
-										label="Board"
-										value={
-											tcData.school.boardAffiliation || ""
-										}
-										onChange={(e) =>
-											updateSchool("boardAffiliation", e)
-										}
-										required={true}
-										options={BOARDS}
-									/>
-								</div>
-								<div className="w-1/2">
-									{tcData.school.boardAffiliation ===
-										BOARDS[3] && (
-										<InputGroup
-											label="Other Board"
-											value={
-												tcData.school.boardNameCustom ||
-												""
-											}
-											onChange={(e) =>
-												updateSchool(
-													"boardNameCustom",
-													e,
-												)
-											}
-											required={false}
-										/>
-									)}
-								</div>
-							</div>
+							<SelectWithOther
+								label="Board"
+								value={tcData.school.boardAffiliation || ""}
+								onChange={(e) => updateSchool("boardAffiliation", e)}
+								options={BOARDS}
+								otherValue={tcData.school.boardNameCustom || ""}
+								onOtherChange={(e) => updateSchool("boardNameCustom", e)}
+								required={true}
+							/>
 							<InputGroup
 								label="Affiliation Number"
 								value={tcData.school.affiliationNumber || ""}
@@ -524,12 +636,57 @@ const GenerateTCPage = () => {
 								onChange={(e) => updateSchool("schoolEmail", e)}
 								required={false}
 							/>
-							<InputGroup
-								label="Logo URL"
-								value={tcData.school.schoolLogoUrl || ""}
-								onChange={(e) =>
-									updateSchool("schoolLogoUrl", e)
-								}
+							<div className="flex flex-col">
+								<label className="block text-sm font-medium text-slate-700 mb-1">
+									School Logo
+								</label>
+								<div className="flex items-center gap-3 h-10">
+									{tcData.school.schoolLogoUrl && (
+										// eslint-disable-next-line @next/next/no-img-element -- data URL preview
+										<img
+											src={tcData.school.schoolLogoUrl}
+											alt="School logo"
+											className="h-10 w-10 object-contain border border-slate-300 rounded-md"
+										/>
+									)}
+									<label className="cursor-pointer text-sm bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-md font-semibold transition-colors">
+										{tcData.school.schoolLogoUrl ? "Change" : "Upload"}
+										<input
+											type="file"
+											accept="image/*"
+											className="hidden"
+											onChange={(e) => {
+												handleLogoUpload(e.target.files?.[0]);
+												e.target.value = "";
+											}}
+										/>
+									</label>
+									{tcData.school.schoolLogoUrl && (
+										<button
+											onClick={() => updateSchool("schoolLogoUrl", "")}
+											className="text-sm font-semibold text-slate-500 hover:text-red-600 transition-colors"
+										>
+											Remove
+										</button>
+									)}
+								</div>
+							</div>
+							<SelectWithOther
+								label="Medium"
+								value={tcData.school.schoolMedium || ""}
+								onChange={(e) => updateSchool("schoolMedium", e)}
+								options={MEDIUMS}
+								otherValue={tcData.school.schoolMediumCustom || ""}
+								onOtherChange={(e) => updateSchool("schoolMediumCustom", e)}
+								required={false}
+							/>
+							<SelectWithOther
+								label="Recognition Status"
+								value={tcData.school.recognitionStatus || ""}
+								onChange={(e) => updateSchool("recognitionStatus", e)}
+								options={RECOGNITION_STATUSES}
+								otherValue={tcData.school.recognitionStatusCustom || ""}
+								onOtherChange={(e) => updateSchool("recognitionStatusCustom", e)}
 								required={false}
 							/>
 							<InputGroup
@@ -540,13 +697,50 @@ const GenerateTCPage = () => {
 								}
 								required={false}
 							/>
+							<InputGroup
+								label="Certificate Title"
+								value={tcData.school.certificateTitle || ""}
+								onChange={(e) =>
+									updateSchool("certificateTitle", e.toUpperCase())
+								}
+								placeholder="SCHOOL LEAVING CERTIFICATE"
+								required={false}
+							/>
+							<SelectGroup
+								label="Header Logo"
+								value={tcData.school.showHeaderLogo ?? true ? "Yes" : "No"}
+								onChange={(e) =>
+									updateSchool("showHeaderLogo", e === "Yes")
+								}
+								options={["Yes", "No"]}
+								required={false}
+							/>
+							<SelectGroup
+								label="Logo Watermark"
+								value={tcData.school.showWatermark ? "Yes" : "No"}
+								onChange={(e) =>
+									updateSchool("showWatermark", e === "Yes")
+								}
+								options={["Yes", "No"]}
+								required={false}
+							/>
+							<SelectGroup
+								label="Back Page (watermark only)"
+								value={tcData.school.showBackPage ? "Yes" : "No"}
+								onChange={(e) =>
+									updateSchool("showBackPage", e === "Yes")
+								}
+								options={["Yes", "No"]}
+								required={false}
+							/>
 						</div>
 						<div className="mt-8 flex justify-end">
 							<button
 								onClick={handleSaveSchoolModal}
-								className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-md"
+								disabled={saving}
+								className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-md disabled:opacity-50"
 							>
-								Save School Details
+								{saving ? "Saving…" : "Save School Details"}
 							</button>
 						</div>
 					</div>

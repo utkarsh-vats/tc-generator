@@ -20,6 +20,14 @@ export function getDefaults(): TCData {
         schoolEmail: "",
         schoolLogoUrl: "",
         schoolSubtitle: "",
+        schoolMedium: "English",
+        schoolMediumCustom: "",
+        recognitionStatus: "Recognised",
+        recognitionStatusCustom: "",
+        certificateTitle: "SCHOOL LEAVING CERTIFICATE",
+        showHeaderLogo: true,
+        showWatermark: false,
+        showBackPage: false,
     };
     const defaultCertificateMeta: CertificateMeta = {
         tcSerialNumber: "",
@@ -58,6 +66,7 @@ export function getDefaults(): TCData {
 
         // fields for SLC template
         session: "",
+        pen: "",
         residentialAddress: "",
         gender: "Male",
         result: "Passed",

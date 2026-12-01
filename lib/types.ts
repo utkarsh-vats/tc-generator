@@ -12,6 +12,12 @@ export type ResultType = typeof RESULTS[number];
 export const CASTE_CATEGORIES = ["General", "OBC", "SC", "ST", "Other"] as const;
 export type CasteCategoryType = typeof CASTE_CATEGORIES[number];
 
+export const MEDIUMS = ["English", "Hindi", "Other"] as const;
+export type MediumType = typeof MEDIUMS[number];
+
+export const RECOGNITION_STATUSES = ["Recognised", "Affiliated", "Other"] as const;
+export type RecognitionStatusType = typeof RECOGNITION_STATUSES[number];
+
 export const PRINTED_PARENT = ["Father", "Mother", "Guardian"] as const;
 export type PrintedParentType = typeof PRINTED_PARENT[number];
 
@@ -28,6 +34,14 @@ export interface SchoolInfo {
 	schoolEmail?: string;
 	schoolLogoUrl?: string;
 	schoolSubtitle?: string;
+	schoolMedium?: MediumType;
+	schoolMediumCustom?: string;
+	recognitionStatus?: RecognitionStatusType;
+	recognitionStatusCustom?: string;
+	certificateTitle?: string;
+	showHeaderLogo?: boolean;
+	showWatermark?: boolean;
+	showBackPage?: boolean;
 };
 
 export type SavedSchools = SchoolInfo[];
@@ -70,6 +84,7 @@ export interface StudentInfo {
 
 	// fields for SLC template
 	session?: string;	//
+	pen?: string;	// Permanent Education Number
 	residentialAddress?: string;	//
 	gender?: GenderType;	//
 	result?: ResultType;	//

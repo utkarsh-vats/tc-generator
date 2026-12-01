@@ -5,7 +5,7 @@ export interface InputGroupProps {
 	value: string | number;
 	onChange: (val: string) => void;
 	placeholder?: string;
-	type?: "text" | "number" | "date";
+	type?: "text" | "number" | "date" | "email" | "password";
 	required?: boolean;
 	error?: string;
 }

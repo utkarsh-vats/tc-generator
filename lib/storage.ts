@@ -1,11 +1,13 @@
 // /lib/storage.ts
 
-import { TCData } from "./types";
+import { TCData, SchoolInfo, SavedSchools } from "./types";
+import { getDefaults } from "./defaults";
+import { getSupabase } from "./supabase";
 
 const storage_key = "tcdata";               // temporary storage key
-const school_key = "tc_generator_school";   // temporary school key
+const school_key = "tc_generator_school";   // pre-Supabase schools, kept only until imported
 
-export type SavedSchools = TCData["school"][];
+export type { SavedSchools };
 
 export function isTCData(obj: unknown): obj is TCData {
     return (
@@ -42,66 +44,109 @@ export function loadFormData(): TCData | null {
     return null;
 }
 
-// export function saveSchoolInfo(school: TCData["school"]): void {
-//     if (typeof window !== "undefined") {
-//         // localStorage.setItem(school_key, JSON.stringify(school));
-//         const raw_data = localStorage.getItem(school_key);
-//         if (raw_data) {
-//             const parsed_data = JSON.parse(raw_data);
-//             if (Array.isArray(parsed_data)) {
-//                 parsed_data.push(school);
-//                 localStorage.setItem(school_key, JSON.stringify(parsed_data));
-//             }
-//         }
-//     }
-// }
-
-export function saveSchoolInfo(school: TCData["school"]): void {
-    if (typeof window !== "undefined") {
-        const existingSchools = loadSavedSchools() || [];
-        if (!school.schoolID || school.schoolID === "") {
-            school.schoolID = Date.now().toString();
-        }
-        const existingIndex = existingSchools.findIndex(s => s.schoolID === school.schoolID);
-        if (existingIndex >= 0) {
-            existingSchools[existingIndex] = school;
-        } else {
-            existingSchools.push(school);
-        }
-        localStorage.setItem(school_key, JSON.stringify(existingSchools));
+// Schools saved in this browser before Supabase; read once for the import offer
+export function loadLocalSchools(): SavedSchools {
+    if (typeof window === "undefined") return [];
+    try {
+        const parsed_data = JSON.parse(localStorage.getItem(school_key) || "[]");
+        return Array.isArray(parsed_data) ? parsed_data : [];
+    } catch (e) {
+        console.error("Error parsing saved schools:", e);
+        return [];
     }
 }
 
-export function loadSavedSchools(): SavedSchools | null {
-    if (typeof window !== "undefined") {
-        const raw_data = localStorage.getItem(school_key);
-        if (!raw_data) return null;
-
-        try {
-            const parsed_data = JSON.parse(raw_data);
-            // Ensure it's actually an array before returning
-            return Array.isArray(parsed_data) ? parsed_data : null;
-        } catch (e) {
-            console.error("Error parsing saved schools:", e);
-            return null;
-        }
-    }
-    return null;
+// Keeps only the schools not yet imported (removes the key once all are done)
+export function saveLocalSchools(schools: SavedSchools): void {
+    if (schools.length) localStorage.setItem(school_key, JSON.stringify(schools));
+    else localStorage.removeItem(school_key);
 }
-// export function loadSchoolInfo(): TCData["school"] | null {
-//     if (typeof window !== "undefined") {
-//         const raw_data = localStorage.getItem(school_key);
-//         if (!raw_data) return null;
-//         try {
-//             const parsed_data = JSON.parse(raw_data);
-//             return typeof parsed_data === "object" ? parsed_data : null;
-//         } catch (e) {
-//             console.error("Error parsing localStorage data:", e);
-//             return null;
-//         }
-//     }
-//     return null;
-// }
+
+// Supabase errors are plain objects that log as {}; surface their message
+export function errorMessage(e: unknown): string {
+    return (e as { message?: string })?.message || String(e);
+}
+
+// ---- Supabase: school profiles (public.schools) and logos (private "logos" bucket) ----
+
+const LOGOS = "logos";
+
+// SchoolInfo field → schools column; id and logo are handled separately
+const COLUMNS = {
+    schoolName: "name",
+    schoolAddress: "address",
+    boardAffiliation: "board",
+    boardNameCustom: "board_custom",
+    affiliationNumber: "affiliation_number",
+    schoolCode: "school_code",
+    schoolPhone: "phone",
+    schoolEmail: "email",
+    schoolSubtitle: "subtitle",
+    schoolMedium: "medium",
+    schoolMediumCustom: "medium_custom",
+    recognitionStatus: "recognition_status",
+    recognitionStatusCustom: "recognition_status_custom",
+    certificateTitle: "certificate_title",
+    showHeaderLogo: "show_header_logo",
+    showWatermark: "show_watermark",
+    showBackPage: "show_back_page",
+} as const satisfies Partial<Record<keyof SchoolInfo, string>>;
+
+const FIELDS = Object.keys(COLUMNS) as (keyof typeof COLUMNS)[];
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    });
+}
+
+// Logos come back as data URLs, so the preview and exporters work unchanged
+export async function loadSchools(): Promise<SavedSchools> {
+    const sb = getSupabase();
+    const { data, error } = await sb.from("schools").select("*").order("created_at");
+    if (error) throw error;
+    return Promise.all(
+        data.map(async (row) => {
+            const logo = row.logo_path ? (await sb.storage.from(LOGOS).download(row.logo_path)).data : null;
+            return {
+                ...getDefaults().school,
+                ...Object.fromEntries(FIELDS.filter((f) => row[COLUMNS[f]] !== null).map((f) => [f, row[COLUMNS[f]]])),
+                schoolID: row.id,
+                schoolLogoUrl: logo ? await blobToDataUrl(logo) : "",
+            };
+        }),
+    );
+}
+
+// Inserts or updates a school; its logo is mirrored to <user id>/<school id>.png
+export async function saveSchool(school: SchoolInfo): Promise<SchoolInfo> {
+    const sb = getSupabase();
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error("Not signed in");
+
+    const id = school.schoolID || crypto.randomUUID();
+    const path = `${session.user.id}/${id}.png`;
+
+    // Missing fields (older profiles) are left out so column defaults apply; empty strings clear to NULL
+    const row = Object.fromEntries(
+        FIELDS.filter((f) => school[f] !== undefined).map((f) => [COLUMNS[f], school[f] === "" ? null : school[f]]),
+    );
+    const { error } = await sb.from("schools").upsert({ ...row, id, logo_path: school.schoolLogoUrl ? path : null });
+    if (error) throw error;
+
+    // Row first, so a failed save never leaves an orphaned logo in the bucket
+    if (school.schoolLogoUrl) {
+        const logo = await (await fetch(school.schoolLogoUrl)).blob();
+        const { error } = await sb.storage.from(LOGOS).upload(path, logo, { upsert: true, contentType: "image/png" });
+        if (error) throw error;
+    } else {
+        await sb.storage.from(LOGOS).remove([path]);
+    }
+    return { ...school, schoolID: id };
+}
 
 export function clearLocalData(): void {
     if (typeof window !== "undefined") {
