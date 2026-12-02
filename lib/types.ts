@@ -39,6 +39,9 @@ export interface SchoolInfo {
 	recognitionStatus?: RecognitionStatusType;
 	recognitionStatusCustom?: string;
 	certificateTitle?: string;
+	society?: string;	// managing society / trust
+	website?: string;
+	templateId?: string;	// default certificate template
 	showHeaderLogo?: boolean;
 	showWatermark?: boolean;
 	showBackPage?: boolean;
@@ -51,6 +54,7 @@ export interface CertificateMeta {
 	bookNumber: string;
 	admissionNumber: string;	//
 	dateOfIssue: string;	//
+	refNumber?: string;	// reference no. printed by some schools
 };
 
 export interface StudentInfo {
@@ -88,6 +92,23 @@ export interface StudentInfo {
 	residentialAddress?: string;	//
 	gender?: GenderType;	//
 	result?: ResultType;	//
+
+	// fields for CBSE templates
+	srn?: string;	// Student Registration Number
+	classAtLeavingInWords?: string;
+	lastExamResult?: string;	// e.g. "CBSE, March 2026 – Passed"
+	failedInClass?: string;	// "No" / "Once" / "Twice"
+	subjects?: string;	// comma-separated
+	promotedToClass?: string;
+	promotedToClassInWords?: string;
+	duesPaidUpto?: string;	// month
+	feeConcession?: string;
+
+	// fields for the primary template
+	studentCode?: string;
+	district?: string;
+	lastClassPassed?: string;
+	photo?: string;	// data URL
 };
 
 export interface TCData {

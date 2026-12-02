@@ -3,87 +3,136 @@
 /* eslint-disable jsx-a11y/alt-text -- react-pdf <Image> has no alt prop */
 
 import { Document, Page, View, Text, Image, Font, pdf } from "@react-pdf/renderer";
-import { Para, Run, PAGE, FONTS } from "@/lib/templates";
+import type { Style } from "@react-pdf/types";
+import { Para, Run, TCLayout, PAGE, FONTS, metrics, segments } from "@/lib/templates";
 import type { Rendered } from ".";
 
 const mm = (n: number) => (n * 72) / 25.4; // mm → pt
-const { header: H, logo: L, watermark: W, size: S } = PAGE;
+const W = PAGE.watermark;
 
-const origin = typeof location === "undefined" ? "" : location.origin;
-Font.register({ family: FONTS.nameFallback, src: `${origin}/fonts/FrankRuhlLibre-Medium.ttf` });
-Font.register({ family: FONTS.addressFallback, src: `${origin}/fonts/Caladea-Regular.ttf` });
+const font = (file: string) => `${typeof location === "undefined" ? "" : location.origin}/fonts/${file}`;
+Font.register({ family: FONTS.name.pdf, src: font("FrankRuhlLibre-Medium.ttf") });
+Font.register({ family: FONTS.serif.pdf, src: font("Caladea-Regular.ttf") });
+Font.register({
+	family: FONTS.sans.pdf,
+	fonts: [
+		{ src: font("Carlito-Regular.ttf") },
+		{ src: font("Carlito-Bold.ttf"), fontWeight: "bold" },
+		{ src: font("Carlito-Italic.ttf"), fontStyle: "italic" },
+		{ src: font("Carlito-BoldItalic.ttf"), fontWeight: "bold", fontStyle: "italic" },
+	],
+});
 Font.registerHyphenationCallback((word) => [word]);
 
-const runs = (rs: Run[]) =>
+const runs = (rs: Run[], l: TCLayout) =>
 	rs.length
-		? rs.map((r, i) => (typeof r === "string" ? r : <Text key={i} style={{ fontFamily: "Courier" }}>{r.value}</Text>))
+		? rs.map((r, i) =>
+				typeof r === "string" ? (
+					r
+				) : (
+					<Text key={i} style={{ fontFamily: FONTS[l.value.font].pdf, fontWeight: l.value.bold ? "bold" : "normal" }}>
+						{r.value}
+					</Text>
+				),
+			)
 		: " ";
 
-function Paragraph({ p }: { p: Para }) {
-	const line = p.line ?? PAGE.defaults.line;
-	const box = { minHeight: line * PAGE.line, marginBottom: p.after ?? PAGE.defaults.after };
-	const text = {
-		fontSize: S.text, // lineHeight multiplies the element's own fontSize (default 18), not the inherited one
-		lineHeight: (line * PAGE.line) / S.text,
-		fontWeight: p.bold ? ("bold" as const) : ("normal" as const),
-		textDecoration: p.underline ? ("underline" as const) : ("none" as const),
+function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
+	const m = metrics(p, l);
+	const f = FONTS[m.font];
+	// lineHeight multiplies the element's own fontSize (default 18), so every Text sets fontSize
+	const text: Style = {
+		fontFamily: f.pdf,
+		fontSize: m.size,
+		lineHeight: m.lineHeight / m.size,
+		fontWeight: p.bold ? "bold" : "normal",
+		fontStyle: p.italic ? "italic" : "normal",
+		textDecoration: p.underline ? "underline" : "none",
 	};
-	if (!p.tab)
+	const box: Style = {
+		minHeight: m.lineHeight,
+		marginTop: m.before,
+		marginBottom: m.after - (p.rule ? PAGE.rule : 0),
+		...(p.rule ? { borderBottomWidth: PAGE.rule, borderBottomStyle: p.rule, borderBottomColor: "black" } : {}),
+	};
+	const content = (rs: Run[]) =>
+		p.band ? <Text style={{ backgroundColor: "black", color: "white" }}>{runs(rs, l)}</Text> : runs(rs, l);
+	const num = p.num && <Text style={{ ...text, position: "absolute", left: 0 }}>{p.num}</Text>;
+
+	// An exact-height line shorter than the font is dropped by react-pdf; position it absolutely, centred as CSS does
+	if (p.height && !p.cols && !p.leader && m.lineHeight < m.size * f.ratio)
 		return (
-			<Text style={{ ...box, ...text, textAlign: p.align ?? "left", textIndent: mm(p.indent ?? 0) }}>
-				{runs(p.runs)}
-			</Text>
+			<View style={{ ...box, height: m.lineHeight }}>
+				<Text
+					style={{ ...text, lineHeight: 1, position: "absolute", left: mm(m.left), right: 0, top: (m.lineHeight - m.size * f.ratio) / 2, textAlign: p.align ?? "left" }}
+				>
+					{content(p.runs)}
+				</Text>
+			</View>
 		);
+
+	if (!p.cols && !p.leader)
+		return (
+			<View style={box}>
+				{num}
+				<Text style={{ ...text, marginLeft: mm(m.left), textAlign: p.align ?? "left", textIndent: mm(p.indent ?? 0) }}>
+					{content(p.runs)}
+				</Text>
+			</View>
+		);
+
+	// Columns: each segment fills [at, end); a leader's dotted line sits on the text baseline
+	const baseline = (m.lineHeight - m.size) / 2 + 0.2 * m.size;
 	return (
 		<View style={{ ...box, flexDirection: "row" }}>
-			<Text style={{ ...text, width: mm(p.tab.at) }}>{runs(p.runs)}</Text>
-			<Text style={{ ...text, flex: 1 }}>{runs(p.tab.runs)}</Text>
+			{num}
+			{segments(p, l).map((s, i) => {
+				const align = (i === 0 ? (p.align === "justify" ? undefined : p.align) : s.align) ?? "left";
+				return (
+					<View
+						key={i}
+						style={{
+							marginLeft: i === 0 ? mm(s.at) : 0,
+							width: mm(s.end - s.at),
+							flexDirection: "row",
+							alignItems: "flex-end",
+							justifyContent: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start",
+						}}
+					>
+						<Text style={{ ...text, textAlign: align, flexShrink: 1 }}>{content(s.runs)}</Text>
+						{s.leader && (
+							<View style={{ flexGrow: 1, minWidth: 6, marginLeft: 1, marginBottom: baseline, borderBottomWidth: 1, borderBottomStyle: "dotted" }} />
+						)}
+					</View>
+				);
+			})}
 		</View>
 	);
 }
 
 const watermark = (src: string) => (
-	<Image
-		src={src}
-		style={{ position: "absolute", left: mm(W.cx - W.size / 2), top: mm(W.cy - W.size / 2), width: mm(W.size), height: mm(W.size) }}
-	/>
+	<Image src={src} style={{ position: "absolute", left: mm(W.cx - W.size / 2), top: mm(W.cy - W.size / 2), width: mm(W.size), height: mm(W.size) }} />
 );
 
-const page = { paddingTop: mm(PAGE.marginTop), paddingHorizontal: mm(PAGE.marginX), fontFamily: "Times-Roman", fontSize: S.text };
-
+// Expects images and the watermark already resolved to PNG data URLs (watermark faded)
 export function toPdf(items: Rendered[]): Promise<Blob> {
 	return pdf(
 		<Document>
-			{items.flatMap(({ layout: l, logo, watermark: faded }, i) => [
-				<Page key={i} size="A4" style={page}>
+			{items.flatMap(({ layout: l, watermark: faded }, i) => [
+				<Page
+					key={i}
+					size="A4"
+					style={{ paddingTop: mm(l.margin.top), paddingHorizontal: mm(l.margin.x), fontFamily: FONTS[l.base.font].pdf, fontSize: l.base.size }}
+				>
 					{faded && l.showWatermark && watermark(faded)}
-					{logo && l.showLogo && (
-						<Image src={logo} style={{ position: "absolute", left: mm(L.x), top: mm(L.y), width: mm(L.size), height: mm(L.size) }} />
+					{l.images.map(
+						(img, j) =>
+							img.src && (
+								<Image key={j} src={img.src} style={{ position: "absolute", left: mm(img.x), top: mm(img.y), width: mm(img.w), height: mm(img.h) }} />
+							),
 					)}
-					<View style={logo && l.showLogo ? { marginLeft: mm(L.textFrom), minHeight: mm(L.minBlock) } : {}}>
-						{/* The 40pt line is taller than its slot; absolute so it isn't dropped, centred as CSS does */}
-						<View style={{ height: H.name }}>
-							<Text style={{ position: "absolute", top: -7.5, left: 0, right: 0, fontFamily: FONTS.nameFallback, fontSize: S.name, textAlign: "center" }}>
-								{l.school.name}
-							</Text>
-						</View>
-						{l.school.band && (
-							<Text style={{ fontSize: S.band, lineHeight: H.band / S.band, textAlign: "center" }}>
-								<Text style={{ backgroundColor: "black", color: "white" }}>{l.school.band}</Text>
-							</Text>
-						)}
-						{l.school.subtitle && <Text style={{ fontSize: S.text, lineHeight: H.band / S.text, textAlign: "center" }}>{l.school.subtitle}</Text>}
-						<Text style={{ fontFamily: FONTS.addressFallback, fontSize: S.text, lineHeight: H.address / S.text, marginBottom: H.addressAfter, textAlign: "center" }}>
-							{l.school.address}
-						</Text>
-					</View>
-					<View style={{ height: H.rule, borderBottomWidth: 0.75, marginBottom: H.ruleAfter }} />
-					<Text style={{ fontSize: S.title, lineHeight: H.title / S.title, fontWeight: "bold", textDecoration: "underline", textAlign: "center" }}>
-						{l.title}
-					</Text>
-					<Text style={{ fontSize: S.text, lineHeight: H.note / S.text, marginBottom: PAGE.defaults.after, textAlign: "center" }}>{l.note}</Text>
 					{l.body.map((p, j) => (
-						<Paragraph key={j} p={p} />
+						<Paragraph key={j} p={p} l={l} />
 					))}
 				</Page>,
 				...(l.backPage ? [<Page key={`${i}-back`} size="A4">{faded && watermark(faded)}</Page>] : []),

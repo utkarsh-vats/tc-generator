@@ -2,14 +2,24 @@
 
 import { formatDateIndian, dateToWords } from "@/lib/date-utils";
 import { generateAcknowledgement } from "@/lib/acknowledgement";
-import type { Para, Template } from ".";
+import { type Para, type Template, v } from "./model";
 
 const upper = (s?: string) => s?.toUpperCase() ?? "";
 const gap = (line: number): Para => ({ runs: [], line });
 
-// School Leaving Certificate, modelled on local_docs/sample
+// Measured from the sample in Word (mm for positions, pt for line heights)
+const LOGO = { x: 8.94, y: 5.75, size: 34, textFrom: 33.4 }; // header text starts textFrom mm right of the margin
+const H = { name: 36.6, band: 18.7, address: 19.3, addressAfter: 2.2, rule: 13.5, ruleAfter: 3.2, title: 18.1, note: 18.6 };
+const ADDRESS_CHARS = 62; // characters per wrapped address line beside the logo (Cambria 14pt)
+
+// School Leaving Certificate, modelled on local_docs/sample/2026_04_04_5_Deepanshu.docx
 export const slc: Template = {
-	name: "School Leaving Certificate",
+	name: "School Leaving Certificate (Classic)",
+	fields: [
+		"studentName", "fatherName", "motherName", "guardianName", "dateOfBirth", "gender", "nationality",
+		"casteCategory", "residentialAddress", "admissionNumber", "pen", "dateOfFirstAdmission", "dateOfLeaving",
+		"classAtLeaving", "dateOfIssue", "result", "allDuesPaid", "printedParent",
+	],
 	build: ({ school, meta, student: raw }) => {
 		// Block letters: names and address only
 		const student = {
@@ -20,64 +30,78 @@ export const slc: Template = {
 			guardianName: upper(raw.guardianName),
 			residentialAddress: upper(raw.residentialAddress),
 		};
-		const other = (v?: string, custom?: string) => (v === "Other" ? custom : v);
+		const other = (value?: string, custom?: string) => (value === "Other" ? custom : value);
 		const community = other(student.casteCategory, student.otherCasteCategory);
 		const medium = other(school.schoolMedium, school.schoolMediumCustom);
 		const status = other(school.recognitionStatus, school.recognitionStatusCustom);
 		const band = medium && `. ${medium} Medium${status ? ` (${upper(status)})` : ""} .`;
 
+		// Header lines sit beside the logo; the rule always clears the logo
+		const logo = (school.showHeaderLogo ?? true) && school.schoolLogoUrl ? school.schoolLogoUrl : undefined;
+		const left = logo ? LOGO.textFrom : 0;
+		const address = (school.schoolAddress || "").split("\n");
+		const addressLines = address.reduce((n, line) => n + Math.max(1, Math.ceil(line.length / ADDRESS_CHARS)), 0);
+		const beside = H.name + (band ? H.band : 0) + (school.schoolSubtitle ? H.band : 0) + addressLines * H.address + H.addressAfter;
+		const ruleBefore = logo ? Math.max(0, (LOGO.size * 72) / 25.4 - beside) : 0;
+		const centred = { align: "center", left, after: 0 } as const;
+
 		return {
-			school: {
-				name: school.schoolName,
-				band,
-				subtitle: school.schoolSubtitle,
-				address: school.schoolAddress,
-			},
-			logo: school.schoolLogoUrl,
-			showLogo: school.showHeaderLogo ?? true,
+			margin: { top: 7.5, x: 12.7 },
+			base: { font: "text", size: 14, line: 1.15, after: 10 },
+			value: { font: "value" },
+			images: logo ? [{ src: logo, x: LOGO.x, y: LOGO.y, w: LOGO.size, h: LOGO.size }] : [],
+			watermark: school.schoolLogoUrl,
 			showWatermark: !!school.showWatermark,
 			backPage: !!school.showBackPage,
-			title: upper(school.certificateTitle || "SCHOOL LEAVING CERTIFICATE"),
-			note: "(To be filled in Block letters)",
 			body: [
-				{ runs: ["Class: ", { value: student.classAtLeaving }], tab: { at: 125, runs: ["Date of Issue: ", { value: formatDateIndian(meta.dateOfIssue) }] } },
-				{ runs: ["Admission no. ", { value: meta.admissionNumber }], tab: { at: 125, runs: ["Session: ", { value: student.session }] } },
-				{ runs: ["PEN: ", { value: student.pen }], line: 1.5 },
+				{ runs: [school.schoolName], font: "name", size: 40, height: H.name, ...centred },
+				...(band ? [{ runs: [band], size: 16, height: H.band, band: "box", ...centred } as Para] : []),
+				...(school.schoolSubtitle ? [{ runs: [school.schoolSubtitle], height: H.band, ...centred }] : []),
+				...address.map((line, i): Para => ({
+					runs: [line],
+					font: "serif",
+					height: H.address,
+					...centred,
+					after: i === address.length - 1 ? H.addressAfter : 0,
+				})),
+				{ runs: [], height: H.rule, before: ruleBefore, after: H.ruleAfter, rule: "solid" },
+				{ runs: [upper(school.certificateTitle || "SCHOOL LEAVING CERTIFICATE")], size: 16, height: H.title, bold: true, underline: true, align: "center", after: 0 },
+				{ runs: ["(To be filled in Block letters)"], height: H.note, align: "center" },
+
+				{ runs: ["Class: ", v(student.classAtLeaving)], cols: [{ at: 125, runs: ["Date of Issue: ", v(formatDateIndian(meta.dateOfIssue))] }] },
+				{ runs: ["Admission no. ", v(meta.admissionNumber)], cols: [{ at: 125, runs: ["Session: ", v(student.session)] }] },
+				{ runs: ["PEN: ", v(student.pen)], line: 1.5 },
 				gap(1.5),
-				{ runs: ["Name of the Candidate: ", { value: student.studentName }] },
-				{ runs: ["Mother’s Name: ", { value: student.motherName }] },
-				{ runs: ["Father’s Name: ", { value: student.fatherName }] },
+				{ runs: ["Name of the Candidate: ", v(student.studentName)] },
+				{ runs: ["Mother’s Name: ", v(student.motherName)] },
+				{ runs: ["Father’s Name: ", v(student.fatherName)] },
 				{
 					runs: ["Date of Birth: (dd/mm/yyyy)"],
-					tab: { at: 60, runs: [{ value: formatDateIndian(student.dateOfBirth).replaceAll("-", " / ") }] },
+					cols: [{ at: 60, runs: [v(formatDateIndian(student.dateOfBirth).replaceAll("-", " / "))] }],
 					line: 1.5,
 					after: 0,
 				},
 				{
-					runs: ["(in words) ", { value: student.dateOfBirthInWords || dateToWords(student.dateOfBirth) }],
+					runs: ["(in words) ", v(student.dateOfBirthInWords || dateToWords(student.dateOfBirth))],
 					indent: 22.5,
 					line: 1.5,
 					after: 0,
 				},
-				{ runs: ["Address: ", { value: student.residentialAddress }], line: 1.5 },
-				{ runs: ["Religion/Community: ", { value: community }], tab: { at: 90, runs: ["Nationality: ", { value: student.nationality }] } },
+				{ runs: ["Address: ", v(student.residentialAddress)], line: 1.5 },
+				{ runs: ["Religion/Community: ", v(community)], cols: [{ at: 90, runs: ["Nationality: ", v(student.nationality)] }] },
 				{
-					runs: ["Date of Admission: ", { value: formatDateIndian(student.dateOfFirstAdmission) }],
-					tab: { at: 90, runs: ["Date of Leaving: ", { value: formatDateIndian(student.dateOfLeaving) }] },
+					runs: ["Date of Admission: ", v(formatDateIndian(student.dateOfFirstAdmission))],
+					cols: [{ at: 90, runs: ["Date of Leaving: ", v(formatDateIndian(student.dateOfLeaving))] }],
 					line: 1,
 				},
 				gap(1),
 				{ runs: ["Acknowledgement"], align: "center", bold: true, underline: true },
 				{ runs: generateAcknowledgement({ school, meta, student }), align: "justify", after: 0 },
 				gap(1.15),
-				{
-					runs: ["Certified that the above information is true in accordance with the school record."],
-					align: "center",
-					line: 2,
-				},
+				{ runs: ["Certified that the above information is true in accordance with the school record."], align: "center", line: 2 },
 				{ runs: ["Prepared by: _________________"] },
 				{ runs: ["Issued by: ___________________"] },
-				{ runs: ["Dated: ______________________"], tab: { at: 125, runs: ["Signature/Stamp of Principal"] }, after: 0 },
+				{ runs: ["Dated: ______________________"], cols: [{ at: 125, runs: ["Signature/Stamp of Principal"] }], after: 0 },
 			],
 		};
 	},

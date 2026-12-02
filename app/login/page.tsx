@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { InputGroup } from "@/components/ui/input-group";
+import { PasswordFields } from "@/components/ui/password-fields";
 import { getSupabase } from "@/lib/supabase";
 
 type Mode = "signin" | "signup" | "reset" | "update";
@@ -14,19 +15,6 @@ const TITLES: Record<Mode, string> = {
 	reset: "Reset Password",
 	update: "Set New Password",
 };
-
-const LEVELS = [
-	{ label: "Weak", color: "bg-red-500" },
-	{ label: "Fair", color: "bg-orange-500" },
-	{ label: "Good", color: "bg-yellow-500" },
-	{ label: "Strong", color: "bg-green-600" },
-];
-
-// 1–4: length, mixed case, digits, symbols, and extra length each add a point
-function strength(p: string): number {
-	const score = [p.length >= 8, /[a-z]/.test(p) && /[A-Z]/.test(p), /\d/.test(p), /[^A-Za-z0-9]/.test(p), p.length >= 12].filter(Boolean).length;
-	return Math.min(Math.max(score - 1, 1), 4);
-}
 
 export default function LoginPage() {
 	const router = useRouter();
@@ -47,7 +35,6 @@ export default function LoginPage() {
 	}, []);
 
 	const choosingPassword = mode === "signup" || mode === "update";
-	const level = strength(password);
 
 	const switchTo = (next: Mode) => {
 		setMode(next);
@@ -105,42 +92,17 @@ export default function LoginPage() {
 				{mode !== "update" && (
 					<InputGroup label="Email" type="email" value={email} onChange={setEmail} required={true} />
 				)}
-				{mode !== "reset" && (
-					<InputGroup
-						label={mode === "update" ? "New Password" : "Password"}
-						type="password"
-						value={password}
-						onChange={setPassword}
-						required={true}
-					/>
+				{mode === "signin" && (
+					<InputGroup label="Password" type="password" value={password} onChange={setPassword} required={true} />
 				)}
 				{choosingPassword && (
-					<>
-						{password && (
-							<div>
-								<div className="flex gap-1">
-									{LEVELS.map((l, i) => (
-										<div
-											key={l.label}
-											className={`h-1.5 flex-1 rounded-full ${i < level ? LEVELS[level - 1].color : "bg-slate-200"}`}
-										/>
-									))}
-								</div>
-								<p className="mt-1 text-xs text-slate-500">
-									{LEVELS[level - 1].label}
-									{level < 4 && " · use 12+ characters with upper and lower case, a number and a symbol"}
-								</p>
-							</div>
-						)}
-						<InputGroup
-							label="Confirm Password"
-							type="password"
-							value={confirm}
-							onChange={setConfirm}
-							required={true}
-							error={confirm && confirm !== password ? "Passwords don't match." : undefined}
-						/>
-					</>
+					<PasswordFields
+						label={mode === "update" ? "New Password" : "Password"}
+						password={password}
+						confirm={confirm}
+						onPassword={setPassword}
+						onConfirm={setConfirm}
+					/>
 				)}
 				{error && <p className="text-sm text-red-700">{error}</p>}
 				{message && <p className="text-sm text-green-700">{message}</p>}

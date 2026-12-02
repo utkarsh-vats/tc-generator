@@ -1,49 +1,95 @@
 // /components/tc-page.tsx
 
-/* eslint-disable @next/next/no-img-element -- logo is a user-supplied URL/data URL */
+/* eslint-disable @next/next/no-img-element -- images are data URLs */
 import { CSSProperties, Ref } from "react";
-import { Para, Run, TCLayout, PAGE, FONTS } from "@/lib/templates";
+import { Para, Run, TCLayout, PAGE, FONTS, metrics, segments } from "@/lib/templates";
 
 const mm = (n: number) => `${n}mm`;
 const pt = (n: number) => `${n}pt`;
-const { header: H, logo: L, watermark: W } = PAGE;
+const W = PAGE.watermark;
+const ALIGN = { left: "flex-start", center: "center", right: "flex-end" } as const;
 
-function Runs({ runs }: { runs: Run[] }) {
+function Runs({ runs, l }: { runs: Run[]; l: TCLayout }) {
 	return runs.map((r, i) =>
-		typeof r === "string" ? r : (
-			<span key={i} style={{ fontFamily: `"${FONTS.value}", Courier, monospace` }}>
+		typeof r === "string" ? (
+			r
+		) : (
+			// lineHeight 1: a value font with different metrics must not grow the line box
+			<span key={i} style={{ fontFamily: FONTS[l.value.font].css, fontWeight: l.value.bold ? "bold" : undefined, lineHeight: 1 }}>
 				{r.value}
 			</span>
 		),
 	);
 }
 
-function Paragraph({ p }: { p: Para }) {
-	const line = p.line ?? PAGE.defaults.line;
-	const style: CSSProperties = {
-		lineHeight: pt(line * PAGE.line),
-		minHeight: pt(line * PAGE.line),
-		marginBottom: pt(p.after ?? PAGE.defaults.after),
-		textAlign: p.align,
-		textIndent: p.indent && mm(p.indent),
+function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
+	const m = metrics(p, l);
+	const box: CSSProperties = {
+		position: "relative",
+		fontFamily: FONTS[m.font].css,
+		fontSize: pt(m.size),
+		lineHeight: pt(m.lineHeight),
+		minHeight: pt(m.lineHeight),
+		marginTop: pt(m.before),
+		marginBottom: pt(m.after - (p.rule ? PAGE.rule : 0)),
 		fontWeight: p.bold ? "bold" : undefined,
+		fontStyle: p.italic ? "italic" : undefined,
 		textDecoration: p.underline ? "underline" : undefined,
+		borderBottom: p.rule && `${PAGE.rule}pt ${p.rule} black`,
+		whiteSpace: "pre-wrap",
 	};
-	if (!p.tab) return <p style={style}><Runs runs={p.runs} /></p>;
+	const num = p.num && <span style={{ position: "absolute", left: 0 }}>{p.num}</span>;
+	const content = (runs: Run[]) =>
+		p.band ? (
+			<span className={`bg-black text-white ${p.band === "pill" ? "rounded-full px-[0.7em] py-[0.15em]" : ""}`}>
+				<Runs runs={runs} l={l} />
+			</span>
+		) : (
+			<Runs runs={runs} l={l} />
+		);
+
+	if (!p.cols && !p.leader)
+		return (
+			<p style={{ ...box, paddingLeft: mm(m.left), textAlign: p.align, textIndent: p.indent && mm(p.indent) }}>
+				{num}
+				{content(p.runs)}
+			</p>
+		);
+
+	// Columns: each segment fills [at, end); a leader's dotted line sits on the text baseline
+	const baseline = pt((m.lineHeight - m.size) / 2 + 0.2 * m.size);
 	return (
-		<div style={{ ...style, display: "flex" }}>
-			<span style={{ width: mm(p.tab.at), flexShrink: 0 }}><Runs runs={p.runs} /></span>
-			<span><Runs runs={p.tab.runs} /></span>
+		<div style={{ ...box, display: "flex" }}>
+			{num}
+			{segments(p, l).map((s, i) => {
+				const align = i === 0 ? (p.align === "justify" ? undefined : p.align) : s.align;
+				return (
+					<div
+						key={i}
+						style={{
+							marginLeft: i === 0 ? mm(s.at) : undefined,
+							width: mm(s.end - s.at),
+							flexShrink: 0,
+							display: "flex",
+							alignItems: "flex-end",
+							justifyContent: ALIGN[align ?? "left"],
+							textAlign: align,
+						}}
+					>
+						<span>{content(s.runs)}</span>
+						{s.leader && (
+							<span style={{ flex: 1, minWidth: "2mm", marginLeft: "1pt", marginBottom: baseline, borderBottom: "1pt dotted black" }} />
+						)}
+					</div>
+				);
+			})}
 		</div>
 	);
 }
 
 // HTML renderer: live preview and PNG export. "back" is the watermark-only reverse side.
-export function TCPage({ layout, side = "front", ref }: { layout: TCLayout; side?: "front" | "back"; ref?: Ref<HTMLDivElement> }) {
-	const { school } = layout;
-	const showWatermark = layout.logo && (side === "back" || layout.showWatermark);
-	const headerLogo = layout.showLogo && layout.logo;
-
+export function TCPage({ layout: l, side = "front", ref }: { layout: TCLayout; side?: "front" | "back"; ref?: Ref<HTMLDivElement> }) {
+	const watermark = l.watermark && (side === "back" || l.showWatermark);
 	return (
 		<div
 			ref={ref}
@@ -51,73 +97,38 @@ export function TCPage({ layout, side = "front", ref }: { layout: TCLayout; side
 			style={{
 				width: mm(PAGE.width),
 				height: mm(PAGE.height),
-				padding: `${mm(PAGE.marginTop)} ${mm(PAGE.marginX)} 0`,
-				fontFamily: `"${FONTS.text}", Times, serif`,
-				fontSize: pt(PAGE.size.text),
+				padding: `${mm(l.margin.top)} ${mm(l.margin.x)} 0`,
+				fontFamily: FONTS[l.base.font].css,
+				fontSize: pt(l.base.size),
 			}}
 		>
-			{showWatermark && (
+			{watermark && (
 				<img
-					src={layout.logo}
+					src={l.watermark}
 					alt=""
 					className="absolute -z-10 object-contain grayscale"
-					style={{
-						left: mm(W.cx - W.size / 2),
-						top: mm(W.cy - W.size / 2),
-						width: mm(W.size),
-						height: mm(W.size),
-						opacity: W.opacity,
-					}}
+					style={{ left: mm(W.cx - W.size / 2), top: mm(W.cy - W.size / 2), width: mm(W.size), height: mm(W.size), opacity: W.opacity }}
 				/>
 			)}
 			{side === "front" && (
 				<>
-					{headerLogo && (
-						<img
-							src={layout.logo}
-							alt=""
-							className="absolute -z-10 object-contain"
-							style={{ left: mm(L.x), top: mm(L.y), width: mm(L.size), height: mm(L.size) }}
-						/>
-					)}
-					<header className="text-center">
-						{/* Header lines sit beside the logo; full-width centred without one */}
-						<div style={headerLogo ? { marginLeft: mm(L.textFrom), minHeight: mm(L.minBlock) } : undefined}>
-							<p
-								className="whitespace-nowrap"
-								style={{
-									fontFamily: `"${FONTS.name}", "${FONTS.nameFallback}", serif`,
-									fontSize: pt(PAGE.size.name),
-									lineHeight: pt(H.name),
-								}}
-							>
-								{school.name}
-							</p>
-							{school.band && (
-								<p style={{ fontSize: pt(PAGE.size.band), lineHeight: pt(H.band) }}>
-									<span className="bg-black text-white">{school.band}</span>
-								</p>
-							)}
-							{school.subtitle && <p style={{ lineHeight: pt(H.band) }}>{school.subtitle}</p>}
-							<p
-								className="whitespace-pre-line"
-								style={{
-									fontFamily: `"${FONTS.address}", "${FONTS.addressFallback}", serif`,
-									lineHeight: pt(H.address),
-									marginBottom: pt(H.addressAfter),
-								}}
-							>
-								{school.address}
-							</p>
-						</div>
-						<div className="border-b border-black" style={{ height: pt(H.rule), marginBottom: pt(H.ruleAfter) }} />
-						<p className="font-bold underline" style={{ fontSize: pt(PAGE.size.title), lineHeight: pt(H.title) }}>
-							{layout.title}
-						</p>
-						<p style={{ lineHeight: pt(H.note), marginBottom: pt(PAGE.defaults.after) }}>{layout.note}</p>
-					</header>
-					{layout.body.map((p, i) => (
-						<Paragraph key={i} p={p} />
+					{l.images.map((img, i) => {
+						const pos: CSSProperties = { left: mm(img.x), top: mm(img.y), width: mm(img.w), height: mm(img.h) };
+						if (img.src) return <img key={i} src={img.src} alt="" className="absolute -z-10 object-contain" style={pos} />;
+						return (
+							img.frame && (
+								<div
+									key={i}
+									className="absolute flex items-center justify-center text-center whitespace-pre-line border border-black text-slate-500"
+									style={{ ...pos, fontSize: "9pt", lineHeight: 1.2 }}
+								>
+									{img.frame}
+								</div>
+							)
+						);
+					})}
+					{l.body.map((p, i) => (
+						<Paragraph key={i} p={p} l={l} />
 					))}
 				</>
 			)}

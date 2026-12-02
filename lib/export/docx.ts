@@ -8,138 +8,130 @@ import {
 	HorizontalPositionRelativeFrom,
 	ImageRun,
 	IFloating,
+	LeaderType,
 	NoBreakHyphen,
 	Packer,
 	Paragraph,
 	Tab,
 	TabStopType,
 	TextRun,
-	TextWrappingSide,
-	TextWrappingType,
 	VerticalPositionAlign,
 	VerticalPositionRelativeFrom,
 } from "docx";
-import { Para, Run, PAGE, FONTS } from "@/lib/templates";
+import { Para, Run, TCLayout, PAGE, FONTS, metrics, segments } from "@/lib/templates";
 import type { Rendered } from ".";
 
 const twip = (mm: number) => Math.round((mm * 1440) / 25.4);
 const px = (mm: number) => Math.round((mm * 96) / 25.4);
 const emu = (mm: number) => Math.round(mm * 36000);
-const half = (pt: number) => pt * 2; // run sizes are half-points
+const half = (pt: number) => Math.round(pt * 2); // run sizes are half-points
 const pt20 = (pt: number) => Math.round(pt * 20); // spacing is in twentieths of a point
-const { header: H, logo: L, watermark: W, size: S } = PAGE;
+const W = PAGE.watermark;
+const ALIGN = { center: AlignmentType.CENTER, justify: AlignmentType.JUSTIFIED, right: AlignmentType.RIGHT } as const;
+const STOP = { left: TabStopType.LEFT, center: TabStopType.CENTER, right: TabStopType.RIGHT } as const;
 
-const image = (data: string, size: number, floating: IFloating) =>
-	new ImageRun({ type: "png", data, transformation: { width: px(size), height: px(size) }, floating });
+const image = (data: string, w: number, h: number, floating: IFloating) =>
+	new ImageRun({ type: "png", data, transformation: { width: px(w), height: px(h) }, floating });
 
 // Watermark centred on the margin box, as in the sample
 const watermark = (data: string) =>
-	image(data, W.size, {
+	image(data, W.size, W.size, {
 		horizontalPosition: { relative: HorizontalPositionRelativeFrom.MARGIN, align: HorizontalPositionAlign.CENTER },
 		verticalPosition: { relative: VerticalPositionRelativeFrom.MARGIN, align: VerticalPositionAlign.CENTER },
 		behindDocument: true,
 	});
 
-const runs = (rs: Run[], style: { bold?: boolean; underline?: boolean } = {}) =>
-	rs.map((r) =>
-		typeof r === "string"
-			? new TextRun({ text: r, bold: style.bold, underline: style.underline ? {} : undefined })
-			: new TextRun({
-					font: FONTS.value,
-					// Word wraps at plain hyphens; keep dates like 01-04-2024 on one line
-					children: (r.value ?? "").split("-").flatMap((part, i) => (i ? [new NoBreakHyphen(), part] : [part])),
-				}),
-	);
+const tab = () => new TextRun({ children: [new Tab()] });
 
-const paragraph = (p: Para) =>
-	new Paragraph({
-		alignment: p.align === "center" ? AlignmentType.CENTER : p.align === "justify" ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
-		indent: p.indent ? { firstLine: twip(p.indent) } : undefined,
-		spacing: { line: Math.round((p.line ?? PAGE.defaults.line) * 240), after: pt20(p.after ?? PAGE.defaults.after) },
-		tabStops: p.tab && [{ type: TabStopType.LEFT, position: twip(p.tab.at) }],
-		children: [...runs(p.runs, p), ...(p.tab ? [new TextRun({ children: [new Tab()] }), ...runs(p.tab.runs)] : [])],
-	});
-
-// Header lines use exact heights measured from the sample
-const exact = (pt: number, after = 0) => ({ line: pt20(pt), lineRule: "exact" as const, after: pt20(after) });
-
-export function toDocx(items: Rendered[]): Promise<Blob> {
-	const page = {
-		size: { width: twip(PAGE.width), height: twip(PAGE.height) },
-		margin: { top: twip(PAGE.marginTop), bottom: 0, left: twip(PAGE.marginX), right: twip(PAGE.marginX) },
+function runs(rs: Run[], p: Para, l: TCLayout) {
+	const m = metrics(p, l);
+	const style = {
+		font: FONTS[m.font].docx,
+		size: half(m.size),
+		bold: p.bold,
+		italics: p.italic,
+		underline: p.underline ? {} : undefined,
+		...(p.band ? { color: "FFFFFF", highlight: "black" as const } : {}),
 	};
-	const centre = AlignmentType.CENTER;
+	return rs.flatMap((r) => {
+		if (typeof r !== "string")
+			return new TextRun({
+				...style,
+				font: FONTS[l.value.font].docx,
+				bold: l.value.bold || p.bold,
+				// Word wraps at plain hyphens; keep dates like 01-04-2024 on one line
+				children: (r.value ?? "").split("-").flatMap((part, i) => (i ? [new NoBreakHyphen(), part] : [part])),
+			});
+		return r.split("\n").map((line, i) => new TextRun({ ...style, text: line, break: i ? 1 : 0 }));
+	});
+}
 
+function paragraph(p: Para, l: TCLayout) {
+	const m = metrics(p, l);
+	const segs = segments(p, l);
+	const stops: { type: (typeof STOP)[keyof typeof STOP]; position: number; leader?: "dot" }[] = [];
+	const children: TextRun[] = p.num ? [...runs([p.num], p, l), tab()] : [];
+
+	if (p.cols || p.leader) {
+		// Columns become tab stops; a segment's leader dots the tab that ends it
+		segs.forEach((s, i) => {
+			const align = (i === 0 ? (p.align === "justify" ? undefined : p.align) : s.align) ?? "left";
+			if (i > 0 || align !== "left") {
+				const position = align === "center" ? (s.at + s.end) / 2 : align === "right" ? s.end : s.at;
+				stops.push({ type: STOP[align], position: twip(position), leader: segs[i - 1]?.leader ? LeaderType.DOT : undefined });
+				children.push(tab());
+			}
+			children.push(...runs(s.runs, p, l));
+		});
+		const last = segs[segs.length - 1];
+		if (last.leader) {
+			stops.push({ type: STOP.right, position: twip(last.end), leader: LeaderType.DOT });
+			children.push(tab());
+		}
+	} else {
+		children.push(...runs(p.runs, p, l));
+	}
+
+	return new Paragraph({
+		alignment: p.cols || p.leader || !p.align ? AlignmentType.LEFT : ALIGN[p.align],
+		indent: { left: twip(m.left), hanging: p.num ? twip(m.left) : undefined, firstLine: p.indent ? twip(p.indent) : undefined },
+		spacing: { before: pt20(m.before), after: pt20(m.after), line: pt20(m.lineHeight), lineRule: "exact" },
+		tabStops: stops,
+		border: p.rule && { bottom: { style: p.rule === "dashed" ? BorderStyle.DASHED : BorderStyle.SINGLE, size: 6, color: "000000", space: 1 } },
+		children,
+	});
+}
+
+// Expects images and the watermark already resolved to PNG data URLs (watermark faded)
+export function toDocx(items: Rendered[]): Promise<Blob> {
 	return Packer.toBlob(
 		new Document({
-			styles: {
-				default: {
-					document: {
-						run: { font: FONTS.text, size: half(S.text) },
-						paragraph: { spacing: { line: 276, after: 200 } },
-					},
-				},
-			},
-			sections: items.flatMap(({ layout: l, logo, watermark: faded }) => [
-				{
-					properties: { page },
-					children: [
-						new Paragraph({
-							alignment: centre,
-							spacing: exact(H.name),
-							children: [
-								...(logo && l.showLogo
-									? [
-											// Square-wrapped crest, so the header lines centre beside it
-											image(logo, L.size, {
-												horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: emu(L.x) },
-												verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: emu(L.y) },
-												wrap: { type: TextWrappingType.SQUARE, side: TextWrappingSide.BOTH_SIDES },
-												margins: { right: emu(L.textFrom + PAGE.marginX - L.x - L.size) },
-												behindDocument: false,
-											}),
-										]
-									: []),
-								...(faded && l.showWatermark ? [watermark(faded)] : []),
-								new TextRun({ text: l.school.name, font: FONTS.name, bold: true, size: half(S.name) }),
-							],
-						}),
-						...(l.school.band
+			sections: items.flatMap(({ layout: l, watermark: faded }) => {
+				const page = {
+					size: { width: twip(PAGE.width), height: twip(PAGE.height) },
+					margin: { top: twip(l.margin.top), bottom: 0, left: twip(l.margin.x), right: twip(l.margin.x) },
+				};
+				// Pictures float behind the text at their page positions, anchored in the first paragraph
+				const pictures = [
+					...l.images.flatMap((img) =>
+						img.src
 							? [
-									new Paragraph({
-										alignment: centre,
-										spacing: exact(H.band),
-										children: [new TextRun({ text: l.school.band, size: half(S.band), color: "FFFFFF", highlight: "black" })],
+									image(img.src, img.w, img.h, {
+										horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: emu(img.x) },
+										verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: emu(img.y) },
+										behindDocument: true,
 									}),
 								]
-							: []),
-						...(l.school.subtitle ? [new Paragraph({ alignment: centre, spacing: exact(H.band), children: [new TextRun(l.school.subtitle)] })] : []),
-						...(l.school.address ?? "").split("\n").map(
-							(line, i, all) =>
-								new Paragraph({
-									alignment: centre,
-									spacing: exact(H.address, i === all.length - 1 ? H.addressAfter : 0),
-									children: [new TextRun({ text: line, font: FONTS.address })],
-								}),
-						),
-						new Paragraph({
-							spacing: exact(H.rule, H.ruleAfter),
-							border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 0 } },
-							children: [],
-						}),
-						new Paragraph({
-							alignment: centre,
-							spacing: exact(H.title),
-							children: [new TextRun({ text: l.title, bold: true, underline: {}, size: half(S.title) })],
-						}),
-						new Paragraph({ alignment: centre, spacing: exact(H.note, PAGE.defaults.after), children: [new TextRun(l.note ?? "")] }),
-						...l.body.map(paragraph),
-					],
-				},
-				...(l.backPage
-					? [{ properties: { page }, children: [new Paragraph({ children: faded ? [watermark(faded)] : [] })] }]
-					: []),
-			]),
+							: [],
+					),
+					...(faded && l.showWatermark ? [watermark(faded)] : []),
+				];
+				const body = l.body.map((p) => paragraph(p, l));
+				return [
+					{ properties: { page }, children: [new Paragraph({ spacing: { line: 1, lineRule: "exact" as const, after: 0 }, children: pictures }), ...body] },
+					...(l.backPage ? [{ properties: { page }, children: [new Paragraph({ children: faded ? [watermark(faded)] : [] })] }] : []),
+				];
+			}),
 		}),
 	);
 }

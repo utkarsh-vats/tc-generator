@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D17 approved (see §6).
+> Status: decisions D1–D22 approved (see §6). Saved certificates: SC1, SC3, SC4 decided; SC2 open (§4c).
 
 ## 1. Goal
 
@@ -20,14 +20,24 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | Path | Role |
 | :--- | :--- |
 | `app/page.tsx` | Landing page |
-| `app/generate/page.tsx` | Form (left), live preview (right), format toggle and Download, school profile modal |
+| `app/generate/page.tsx` | Form (left), live preview (right), format toggle and Download, Settings dialog (School Profile / Template / Account tabs) |
+| `components/ui/tabbed-dialog.tsx` | Modal with tabs on the left (on top on small screens) |
+| `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
+| `components/account-settings.tsx` | Account tab: signed-in email, sign out, change password, delete account |
 | `components/ui/input-group.tsx`, `select-group.tsx` | Reusable form controls |
 | `components/ui/select-with-other.tsx` | Select plus an "Other …" text box (Board, Caste Category, Medium, Recognition Status) |
-| `lib/templates/index.ts` | Layout types (`TCLayout`, `Para`, `Run`), fonts (`FONTS`), measured page metrics (`PAGE`), template registry (`TEMPLATES`) |
-| `public/fonts/` | Frank Ruhl Libre (FrankRuehl lookalike) and Caladea (Cambria lookalike), OFL, with licence files |
-| `lib/templates/slc.ts` | School Leaving Certificate template (from the sample): `TCData → TCLayout` |
+| `components/ui/image-upload.tsx` | Upload / Change / Remove with thumbnail (school logo, student photo) |
+| `components/template-picker.tsx` | Template preview cards (live miniatures), shown in the Settings dialog's Template tab |
+| `components/suggest-format.tsx` | "Suggest a TC Format" dialog (file + note → Supabase) |
+| `lib/templates/model.ts` | Layout model (`TCLayout`, `Para`, `Col`, `Img`, `Run`), `FONTS`, `PAGE`, shared `metrics()` / `segments()` |
+| `lib/templates/index.ts` | Template registry (`TEMPLATES`, `DEFAULT_TEMPLATE`, `templateOf()`) |
+| `lib/templates/slc.ts` | School Leaving Certificate (Classic), from `sample/2026_04_04_5_Deepanshu.docx` |
+| `lib/templates/cbse.ts` | CBSE Numbered (Style 1 = `sample3.jpg`, Style 2 = `sample4.jpg`), sharing one item builder |
+| `lib/templates/primary.ts` | Primary with Photo & Receipt, from `sample2.webp` |
+| `lib/fields.ts` | Form field definitions (`FIELDS`); each template lists the keys it prints |
+| `public/fonts/` | Frank Ruhl Libre (FrankRuehl), Caladea (Cambria), Carlito (Calibri, 4 styles), all OFL, with licence files |
 | `components/tc-page.tsx` | HTML renderer of a `TCLayout`, front or back side (live preview, PNG source) |
-| `lib/export/index.ts` | `downloadTC(format, layouts, node, name)`: image prep, dispatch, file save |
+| `lib/export/index.ts` | `downloadTC(format, layouts, nodes, name)`: image prep (`containPng`, photo frames), dispatch, file save |
 | `lib/export/pdf.tsx`, `docx.ts` | PDF / DOCX renderers of `TCLayout[]` (one page/section per layout) |
 | `lib/types.ts` | `TCData = { school, meta, student }` |
 | `lib/defaults.ts` | Empty `TCData` factory |
@@ -67,29 +77,88 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
                                        └─▶ toDocx (docx, editable)
 ```
 
-- A **template** is one file in `lib/templates/` that maps `TCData` to a `TCLayout`: a school header (name, medium/recognition band, optional subtitle, address, logo), title/note, and a body of Word-like **paragraphs**.
-- A **paragraph** (`Para`) is `runs` plus an optional `tab` (a second column at `at` mm), `align`, first-line `indent` (mm), `line` (line-spacing multiple, default 1.15), and `after` (pt, default 10). A run is a plain string (label/prose, Times) or `{ value }` (filled-in data, Courier, no underline). An empty paragraph is vertical space.
-- **Renderers** know only this model. To add or remove a template, register it in `TEMPLATES`.
-- All renderers accept many layouts and produce one combined file (D7). Each layout can add a back page (watermark only).
+- A **template** is one file in `lib/templates/` that maps `TCData` to a `TCLayout`, and lists the form `fields` it prints. To add or remove one, register it in `TEMPLATES`.
+- **`TCLayout`** has:
+  - margins
+  - base text style (font, size, line multiple, space after)
+  - the value style (font, bold)
+  - positioned images (logo, photo; an empty photo becomes a labelled frame)
+  - watermark settings
+  - `body`, a list of Word-like **paragraphs**. Headers are paragraphs too, so each template defines its own header.
+- **A paragraph (`Para`)** has:
+  - `runs`: plain strings are labels/prose; `{ value }` is filled-in data in the layout's value font
+  - typography: `size`, `font`, `bold`, `italic`, `underline`, `band` (white on black: box or pill)
+  - spacing: `line` (multiple of 1.2 × size) or an exact `height`, plus `before` / `after`
+  - indentation: `left`, first-line `indent`, `num` (hanging number)
+  - `align`, and `rule` (solid/dashed line under it)
+  - `cols`: further columns starting `at` mm, each left/center/right-aligned within its box up to the next column
+  - `leader`: a dotted line from the end of a segment's text to the end of its box
+- **Renderers** share `metrics()` (resolved size, font, line height, spacing) and `segments()` (column boxes), so all three outputs agree:
+  - **HTML:** flex boxes. The leader is a dotted border at the text baseline. Value spans use `line-height: 1` so mixed fonts don't grow a line.
+  - **PDF:** the same flex structure in react-pdf. An exact-height line shorter than its font, with no columns, is positioned absolutely.
+  - **DOCX:** columns become Word tab stops (left/center/right; leaders are native dot leaders). Numbers use hanging indents. Line heights are exact. Pictures float behind the text.
+- **Fonts (`FONTS`):** text (Times), value (Courier), name (FrankRuehl), serif (Cambria), sans (Calibri). Each lists its CSS stack, PDF family and Word name.
+- **Multi-page output:** all renderers accept many layouts and produce one combined file (D7). Each layout can add a back page (watermark only).
 - DOCX → PDF conversion isn't possible client-side, so PDF is rendered natively.
+
+### Templates (D18)
+
+| Id | Name | Based on | Notes |
+| :- | :--- | :--- | :--- |
+| `slc` | School Leaving Certificate (Classic) | `2026_04_04_5_Deepanshu.docx` | Times + Courier values; measured against Word (below) |
+| `cbseStyle1` | CBSE Numbered (Style 1) | `sample3.jpg` | Society line, Cambria name, small crest, contact lines, affiliation bar, Ref. No/Dated, bold-italic underlined title, 23 items, 3 signature columns |
+| `cbseStyle2` | CBSE Numbered (Style 2) | `sample4.jpg` | Affiliation in the corner, large crest beside a bold name, "(Affiliated to …)" / "(Under …)", title in a black pill, SRN, 22 items (no mother), 4 signature columns |
+| `primary` | Primary with Photo & Receipt | `sample2.webp` | Centred crest, UDISE code, label/value rows with leaders, photo box, reason + transfer date, dashed cut line, tear-off acknowledgement |
+
+- **Naming:** templates are named by style, not by the sample schools.
+- **Shared CBSE builder:** the two CBSE styles share one item builder, so both get the same answers:
+  - SC/ST → "Yes (SC/ST)" / "No"
+  - Father's/Guardian's name uses the father's name, falling back to the guardian's
+  - subjects come from a comma-separated list
+  - class and promoted-to class each have an "in words" field
+  - promotion is Yes/No
+- **Body fonts:** Carlito (Calibri) with bold values for the CBSE and primary templates; Times with Courier values for Classic.
+- **Block letters (D5)** apply in every template.
+- **New school fields:** `society` (managing society/trust; Style 1 top line, Style 2 "(Under …)", Primary header) and `website`. The UDISE code uses `schoolCode`.
+- **New student/meta fields:** `srn`, `studentCode`, `district`, `lastClassPassed`, `photo`, `classAtLeavingInWords`, `lastExamResult`, `failedInClass`, `subjects`, `promotedToClass(InWords)`, `duesPaidUpto`, `feeConcession`, `meta.refNumber`.
+- **Not reproduced:** the sample schools' own branding, i.e. the state logos and the "EDUCATION FIRST" watermark in sample 2.
+
+### Template selection and form (D19)
+- **Settings dialog (D22):** `/generate` has one Settings popup with tabs down the left:
+  - **School Profile:** the school form and Save
+  - **Template:** the preview cards and "Set as default for <school>"
+  - **Account:** see 4b
+  - The header has "+ New School" and "Settings". The top card shows "Template: <name>" with a **Change** button that opens the Template tab.
+  - Until the first school is saved, the dialog can't be closed.
+- **School default:** each school stores a `templateId` (Supabase `template_id`, default `slc`). It's set from the Template tab with "Set as default for <school>", which saves only that.
+- **Switching:** the cards (`components/template-picker.tsx`) switch the template for the current certificate. Each card is a live miniature drawn by `TCPage` scaled down with the current data, refreshed via `useDeferredValue`. A final dashed card opens "Suggest your TC format". Changing the school resets the choice to that school's default.
+- **Form:** generated from `FIELDS` in the order the template lists them, so only the inputs the template prints are shown:
+  - number fields now store numbers (fixes the old string bug)
+  - yes/no fields are selects
+  - Caste Category keeps its "Other" box
+  - the photo uses `ImageUpload`
+- **Student photo (D20):** optional, uploaded per certificate and kept in the browser with the form data. It's redrawn to the frame's aspect ratio. Without a photo, the primary template prints an "Affix Photo" box.
 
 ### Matching the sample
 - **Metrics:** `PAGE` metrics come from Word's own measurements of the sample (paragraph positions via COM). One single-spaced 14pt line is 16.8 pt. The header uses exact line heights (36.6 / 18.7 / 19.3 pt). Tab stops are at 125, 90 and 60 mm; "(in words)" is indented 22.5 mm.
 - **Logo:** 34 mm, top-left, at (8.94, 5.75) mm. The header text is centred in the area to its right, starting 33.4 mm from the margin. That block is at least 34 mm tall, so the rule always sits below the logo.
 - **Header logo toggle (D16):** a per-school `showHeaderLogo` setting (default on; `show_header_logo` column). It's independent of the watermark and back-page settings, so one uploaded logo can appear in the header, the watermark, both, or neither.
 - **No header logo:** the header lines are centred across the full width (DOCX does this naturally, since there's no wrapped image).
-- **Logo upload:** the school profile has Upload / Change / Remove with a thumbnail (it replaces the old "Logo URL" text field). Uploads are redrawn by `squarePng` as a 600 px square PNG data URL (about 200 KB), stored in the school profile in localStorage. No cross-site (CORS) issues on export.
+- **Logo upload:** the school profile uses `ImageUpload` (it replaces the old "Logo URL" text field). Uploads are redrawn by `containPng` as a 600 px square PNG data URL (about 200 KB) and stored with the school. No cross-site (CORS) issues on export.
 - **Watermark:** 101.6 mm, centred on the margin box, greyscale at 22% opacity (Word's washout in the sample).
 - **Measured accuracy against the sample:** DOCX in Word is within 0.4 mm on every line. PDF is exact in the header and drifts to at most about 1.2 mm by the signature line.
+  - Re-measured after the layout-model rewrite: within 0.1 mm of these numbers.
+  - A rule's border (`PAGE.rule`, 0.75 pt) is subtracted from the space after it, so it doesn't push later lines down.
+  - The classic header is now paragraphs with left indent 33.4 mm when the logo shows. The rule gets `before` space so it clears the 34 mm logo; the number of address lines is estimated at about 62 characters per line.
 - **Fonts (D12):**
   - DOCX names the sample's fonts (FrankRuehl, Cambria, Times New Roman, Courier New).
-  - PDF embeds Frank Ruhl Libre and Caladea, with built-in Times/Courier.
+  - PDF embeds Frank Ruhl Libre, Caladea and Carlito, with built-in Times/Courier.
   - The HTML preview prefers the installed Windows fonts and falls back to the bundled ones.
 - **react-pdf quirks handled in `pdf.tsx`:**
   - A unitless `lineHeight` multiplies the element's own `fontSize` (default 18), so every text element sets `fontSize`.
-  - A line taller than its box is dropped, so the school name is positioned absolutely.
+  - A line taller than its box is dropped, so exact-height lines shorter than their font (like the classic school name) are positioned absolutely.
   - Hyphenation is disabled.
-- **Images:** for PDF/DOCX, the logo is redrawn on a canvas as a square PNG, and the watermark as a faded greyscale copy. External logo URLs need CORS, so an uploaded data URL is preferred.
+- **Images:** for PDF/DOCX, each picture is redrawn on a canvas as a PNG of its box's aspect ratio (`containPng`). Empty photo frames are drawn as a labelled box (`framePng`). The watermark is a faded greyscale copy.
 
 ### Rules applied by the SLC template
 - **D2 acknowledgement:** the session ends 31 March of its 2nd year.
@@ -147,6 +216,20 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | `app/login/page.tsx` | Auth UI, using `InputGroup` (now also `email` / `password` types) |
 | `app/generate/page.tsx` | Session gate, Sign out, async save with a "Saving…" state, import banner |
 
+**Account tab (D22):**
+- Shows the signed-in email and a Sign out button.
+- **Change password:** current password (re-checked by signing in again), then the new password with the strength meter and confirmation.
+- **Delete account:** requires the password and typing DELETE.
+  - The app first removes the user's files from the `logos` and `suggestions` buckets, because storage isn't cleared by SQL.
+  - It then calls the `delete_my_account()` database function (security definer, callable only by signed-in users), which deletes the user from `auth.users`. Schools and suggestions are removed with it (cascade).
+
+**Format suggestions (D21):**
+- On `/generate`, "Don't see your format? Suggest a TC format →" opens a dialog: a file (PDF, DOCX, PNG, JPG or WEBP, up to 10 MB) plus an optional note.
+- `submitFormatSuggestion()` uploads the file to the private `suggestions` bucket at `<user id>/<uuid>-<file name>` and inserts a `format_suggestions` row: owner, school, path, name, note, and a `status` of new / in progress / done / declined.
+- The bucket enforces the size limit and the allowed file types. Access rules let users add and see only their own suggestions.
+- Review happens in the Supabase dashboard (Table Editor → `format_suggestions`, Storage → `suggestions`). Email alerts (e.g. via a free Zoho account) are planned for later.
+- **Re-run `supabase/schema.sql`** after this change. It adds `society`, `website` and `template_id` to `schools`, plus the suggestions table and bucket; re-running is safe.
+
 **One-time setup:**
 1. Create a Supabase project.
 2. Run `supabase/schema.sql` in the SQL editor.
@@ -154,16 +237,30 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 4. In Auth → URL Configuration, set the Site URL (e.g. `http://localhost:3000`) and add `/login` and `/generate` as redirect URLs.
 5. Put the project URL and publishable key in `.env.local`, then restart the dev server.
 
+## 4c. Saved Certificates & Sharing (planned; D2 storage open)
+
+- **Status:** not built. Today only school profiles and logos are stored. Student data and generated TCs live only in the open tab.
+- **Plan:** a "Save" action next to Download, a "My Certificates" list (open, download, share, delete), share links, and per-plan limits.
+- **Decided:**
+  - **Limit (SC1):** Free = 5 saved certificates *at a time*; deleting one frees a slot. Enforced in the database, not just in the UI. Paid tiers come later as new plan rows plus payments (e.g. Razorpay).
+  - **Share links (SC3):**
+    - The full certificate with download, at `/c/<random token>`, served by a security-definer lookup that returns only that certificate.
+    - The owner can switch sharing off or regenerate the link. Links expire after 30 days.
+    - The certificate also carries a QR code that opens a verification-only page (name, admission no., dates, school).
+  - **Versioning (SC4):** each template gets a version, and saved certificates keep the version they were issued with, so later design changes don't alter them.
+- **Open (SC2):** storage shape. Either a JSON snapshot per certificate, or a student-record table plus a certificate table. Waiting on the user's decision.
+- **Note:** this is children's personal data (DPDP Act 2023). Consent/terms, deletion and link exposure need a legal check before launch.
+
 ## 5. Feature Roadmap (to reach bulk Excel → TCs)
 
-**Done:** header-logo toggle, full-width acknowledgement, Supabase accounts and school storage (§4b), shared `SelectWithOther` component, unused-code cleanup, logo upload, centred header without a logo, values without underline, sample-matched layout/fonts/spacing, medium/recognition band, back page, PDF download fix (react-pdf 4.9.2: 4.9.0 resolved two pdfkit copies, so the browser threw "Standard font Helvetica is not registered"), landing page, data model, validation rules, input/select components, multi-school profiles, student form, modular template system plus SLC template, live A4 preview, PDF/DOCX/PNG download with format toggle (default PDF), PEN input, certificate title and watermark settings, React 19.3.
+**Done:** template selection with 4 templates (Classic SLC, CBSE Style 1 & 2, Primary with Photo & Receipt), template-driven form, student photo, format-suggestion uploads, header-logo toggle, full-width acknowledgement, Supabase accounts and school storage (§4b), shared `SelectWithOther` component, unused-code cleanup, logo upload, centred header without a logo, values without underline, sample-matched layout/fonts/spacing, medium/recognition band, back page, PDF download fix (react-pdf 4.9.2: 4.9.0 resolved two pdfkit copies, so the browser threw "Standard font Helvetica is not registered"), landing page, data model, validation rules, input/select components, multi-school profiles, student form, modular template system plus SLC template, live A4 preview, PDF/DOCX/PNG download with format toggle (default PDF), PEN input, certificate title and watermark settings, React 19.3.
 
 **Single TC: finish**
 1. ~~Live preview~~ (done)
 2. Run `validateTC` in the form (inline errors via the existing `error` prop) and block print when invalid.
 3. ~~Download~~ (done)
 4. Autosave the form (`saveFormData` / `loadFormData` already exist but aren't used).
-5. Fix the number inputs (working days / present currently store strings).
+5. ~~Fix the number inputs~~ (done with the template-driven form)
 6. ~~Logo upload~~ (done)
 
 **Bulk TC from Excel**
@@ -179,7 +276,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 
 **Future (noted)**
 - Watermark size and opacity controls (D8).
-- More templates (e.g. CBSE TC with conduct/attendance fields) (D1).
+- More templates from user suggestions (D21), plus email alerts for new suggestions.
 - Religion/Community line rules may change (D10).
 
 **Polish**
@@ -207,3 +304,8 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D15 | Cloud storage | Supabase: email + password, typed columns (no JSON), private logo bucket, browser-only client with RLS, one-time local import |
 | D16 | Header logo | Per-school toggle, independent of the watermark |
 | D17 | Acknowledgement | One justified, full-width paragraph; blanks in the text font |
+| D18 | New templates | 3 more (CBSE Style 1, CBSE Style 2, Primary with Photo & Receipt); the CBSE pair share one item builder; named by style |
+| D19 | Template selection | Preview cards (live miniatures); per-school default (`template_id`) + switch on /generate; the form shows only the template's fields |
+| D20 | Student photo | Optional upload kept with the form data; "Affix Photo" box when empty |
+| D21 | Format suggestions | Private bucket + `format_suggestions` table, reviewed in the Supabase dashboard; email alerts later |
+| D22 | Settings dialog | One popup with School Profile / Template / Account tabs on the left; template choice moved out of the form |

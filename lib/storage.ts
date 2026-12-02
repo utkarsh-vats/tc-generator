@@ -87,6 +87,9 @@ const COLUMNS = {
     recognitionStatus: "recognition_status",
     recognitionStatusCustom: "recognition_status_custom",
     certificateTitle: "certificate_title",
+    society: "society",
+    website: "website",
+    templateId: "template_id",
     showHeaderLogo: "show_header_logo",
     showWatermark: "show_watermark",
     showBackPage: "show_back_page",
@@ -146,6 +149,58 @@ export async function saveSchool(school: SchoolInfo): Promise<SchoolInfo> {
         await sb.storage.from(LOGOS).remove([path]);
     }
     return { ...school, schoolID: id };
+}
+
+// Format suggestions: the file goes to the private "suggestions" bucket, a row records it for review
+export const SUGGESTION_TYPES = ".pdf,.docx,.png,.jpg,.jpeg,.webp";
+export const SUGGESTION_MAX_MB = 10;
+
+export async function submitFormatSuggestion(file: File, note: string, schoolId?: string): Promise<void> {
+    const sb = getSupabase();
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error("Not signed in");
+
+    const path = `${session.user.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]+/g, "_")}`;
+    const { error: upload } = await sb.storage.from("suggestions").upload(path, file, { contentType: file.type || undefined });
+    if (upload) throw upload;
+    const { error } = await sb.from("format_suggestions").insert({ school_id: schoolId || null, file_path: path, file_name: file.name, note: note || null });
+    if (error) throw error;
+}
+
+// ---- Account
+
+// Signs in again with the current password before a sensitive change
+async function verifyPassword(password: string) {
+    const sb = getSupabase();
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user?.email) throw new Error("Not signed in");
+    const { error } = await sb.auth.signInWithPassword({ email: user.email, password });
+    if (error) throw new Error("Password is incorrect.");
+    return user;
+}
+
+export async function changePassword(current: string, next: string): Promise<void> {
+    await verifyPassword(current);
+    const { error } = await getSupabase().auth.updateUser({ password: next });
+    if (error) throw error;
+}
+
+// Files go first (storage isn't cleared by the database), then the account; schools and
+// suggestions are removed with it by ON DELETE CASCADE
+export async function deleteAccount(password: string): Promise<void> {
+    const sb = getSupabase();
+    const user = await verifyPassword(password);
+    for (const bucket of [LOGOS, "suggestions"]) {
+        const { data: files, error } = await sb.storage.from(bucket).list(user.id, { limit: 1000 });
+        if (error) throw error;
+        if (files.length) {
+            const { error } = await sb.storage.from(bucket).remove(files.map((f) => `${user.id}/${f.name}`));
+            if (error) throw error;
+        }
+    }
+    const { error } = await sb.rpc("delete_my_account");
+    if (error) throw error;
+    await sb.auth.signOut({ scope: "local" });
 }
 
 export function clearLocalData(): void {

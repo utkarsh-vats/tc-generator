@@ -55,3 +55,12 @@ export function formatDateIndian(isoDate: string): string {
     const yyyy = d.getFullYear();
     return `${dd}-${mm}-${yyyy}`;
 }
+
+// "24th June 2012"
+export function formatDateLong(isoDate: string): string {
+    if (!isoDate) return "";
+    const d = new Date(isoDate);
+    const day = d.getDate();
+    const suffix = day % 10 === 1 && day !== 11 ? "st" : day % 10 === 2 && day !== 12 ? "nd" : day % 10 === 3 && day !== 13 ? "rd" : "th";
+    return `${day}${suffix} ${months[d.getMonth()]} ${d.getFullYear()}`;
+}
