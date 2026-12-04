@@ -2,6 +2,7 @@
 
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { InputGroup } from "@/components/ui/input-group";
 import { SelectGroup } from "@/components/ui/select-group";
@@ -11,6 +12,7 @@ import { SuggestFormat } from "@/components/suggest-format";
 import { TemplatePicker } from "@/components/template-picker";
 import { AccountSettings } from "@/components/account-settings";
 import { AppShell } from "@/components/app-shell";
+import { FitWidth } from "@/components/fit-width";
 import { getDefaults } from "@/lib/defaults";
 import {
 	loadSchools,
@@ -21,7 +23,7 @@ import {
 	SavedSchools,
 } from "@/lib/storage";
 import { getSupabase } from "@/lib/supabase";
-import { DEFAULT_TEMPLATE, templateOf } from "@/lib/templates";
+import { DEFAULT_TEMPLATE, PAGE, templateOf } from "@/lib/templates";
 import { FIELDS, FieldKey } from "@/lib/fields";
 import { downloadTC, FORMATS, Format } from "@/lib/export";
 import { TCPage } from "@/components/tc-page";
@@ -50,6 +52,7 @@ const GenerateTCPage = () => {
 	const [savedSchools, setSavedSchools] = useState<SavedSchools>([]);
 	const [section, setSection] = useState<Section>("student");
 	const [format, setFormat] = useState<Format>("PDF");
+	const [mobileView, setMobileView] = useState<"form" | "preview">("form"); // phones show one at a time
 	const [downloading, setDownloading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [localCount, setLocalCount] = useState(0); // schools left in this browser to import
@@ -249,6 +252,7 @@ const GenerateTCPage = () => {
 	};
 
 	const handleDownload = async () => {
+		flushSync(() => setMobileView("preview")); // PNG captures the visible preview
 		setDownloading(true);
 		try {
 			await downloadTC(
@@ -267,6 +271,16 @@ const GenerateTCPage = () => {
 		}
 	};
 
+	const downloadButton = (
+		<button
+			onClick={handleDownload}
+			disabled={downloading}
+			className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm whitespace-nowrap transition-colors disabled:opacity-50"
+		>
+			{downloading ? "Preparing…" : "Download ↓"}
+		</button>
+	);
+
 	return (
 		<AppShell
 			nav={SECTIONS.map((x) => ({
@@ -278,10 +292,10 @@ const GenerateTCPage = () => {
 			active={section}
 			onNavigate={(id) => setSection(id as Section)}
 			sidebarTop={
-				<div className="space-y-2">
+				<div className="flex gap-2 lg:block lg:space-y-2">
 					<select
 						aria-label="Active school"
-						className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm h-10 bg-white"
+						className="flex-1 min-w-0 lg:w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm h-10 bg-white"
 						value={tcData.school.schoolID || ""}
 						onChange={(e) => {
 							const selected = savedSchools.find(
@@ -301,7 +315,7 @@ const GenerateTCPage = () => {
 					</select>
 					<button
 						onClick={handleAddNewSchool}
-						className="w-full text-sm bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-md font-semibold transition-colors"
+						className="shrink-0 lg:w-full text-sm bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-md font-semibold transition-colors"
 					>
 						+ New School
 					</button>
@@ -316,7 +330,9 @@ const GenerateTCPage = () => {
 			) : (
 				<div className="flex flex-col lg:flex-row lg:h-full">
 					{/* Left: the active Generate tab */}
-					<section className="w-full lg:w-1/2 2xl:w-5/12 h-auto lg:h-full bg-slate-50 lg:overflow-y-auto lg:border-r p-4 sm:p-6 lg:p-8 text-slate-800">
+					<section
+						className={`${mobileView === "preview" ? "max-lg:hidden" : ""} w-full lg:w-1/2 2xl:w-5/12 h-auto lg:h-full bg-slate-50 lg:overflow-y-auto lg:border-r p-4 sm:p-6 lg:p-8 text-slate-800`}
+					>
 						{localCount > 0 && (
 							<div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
 								<p>
@@ -562,7 +578,9 @@ const GenerateTCPage = () => {
 						</div>
 					</section>
 					{/* Right: live preview and download, shared by the Generate tabs */}
-					<section className="w-full lg:w-1/2 2xl:w-7/12 h-auto lg:h-full bg-slate-200 lg:overflow-y-auto text-slate-800 flex flex-col">
+					<section
+						className={`${mobileView === "form" ? "max-lg:hidden" : ""} w-full lg:w-1/2 2xl:w-7/12 h-auto lg:h-full bg-slate-200 lg:overflow-y-auto text-slate-800 flex flex-col`}
+					>
 						<div className="sticky top-0 z-10 bg-slate-200/90 backdrop-blur px-4 sm:px-8 py-3 flex flex-wrap justify-between items-center gap-3 border-b border-slate-300">
 							<p className="text-sm">
 								<span className="text-slate-500">Template: </span>
@@ -580,28 +598,39 @@ const GenerateTCPage = () => {
 										</button>
 									))}
 								</div>
-								<button
-									onClick={handleDownload}
-									disabled={downloading}
-									className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm whitespace-nowrap transition-colors disabled:opacity-50"
-								>
-									{downloading ? "Preparing…" : "Download ↓"}
-								</button>
+								<div className="max-lg:hidden">{downloadButton}</div>
 							</div>
 						</div>
-						<div className="p-4 sm:p-8 flex flex-col items-center">
-							<div className="flex flex-col gap-8 [zoom:0.45] sm:[zoom:0.7] lg:[zoom:0.4] xl:[zoom:0.55] 2xl:[zoom:0.75]">
-								<div className="shadow-2xl">
-									<TCPage ref={frontRef} layout={layout} />
-								</div>
-								{layout.backPage && (
+						<div className="p-4 sm:p-8">
+							<FitWidth width={(PAGE.width * 96) / 25.4}>
+								<div className="flex flex-col gap-8">
 									<div className="shadow-2xl">
-										<TCPage ref={backRef} layout={layout} side="back" />
+										<TCPage ref={frontRef} layout={layout} />
 									</div>
-								)}
-							</div>
+									{layout.backPage && (
+										<div className="shadow-2xl">
+											<TCPage ref={backRef} layout={layout} side="back" />
+										</div>
+									)}
+								</div>
+							</FitWidth>
 						</div>
 					</section>
+					{/* Phones: switch between form and preview */}
+					<div className="lg:hidden sticky bottom-0 z-20 bg-white border-t border-slate-200 p-3 flex items-center justify-between gap-3">
+						<div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-semibold">
+							{(["form", "preview"] as const).map((v) => (
+								<button
+									key={v}
+									onClick={() => setMobileView(v)}
+									className={`px-4 py-2 capitalize transition-colors ${mobileView === v ? "bg-slate-800 text-white" : "bg-white text-slate-600"}`}
+								>
+									{v}
+								</button>
+							))}
+						</div>
+						{downloadButton}
+					</div>
 				</div>
 			)}
 

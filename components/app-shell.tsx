@@ -20,13 +20,13 @@ export function AppShell(props: {
 	return (
 		<div className="min-h-screen lg:h-screen flex flex-col lg:flex-row bg-slate-100 text-slate-800">
 			<aside className="lg:w-60 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col">
-				<p className="px-5 pt-5 pb-3 text-lg font-extrabold tracking-tight text-slate-900">
+				<p className="px-4 pt-3 pb-2 lg:px-5 lg:pt-5 lg:pb-3 text-base lg:text-lg font-extrabold tracking-tight text-slate-900">
 					TC Generator
 				</p>
 				{props.sidebarTop && (
 					<div className="px-3 pb-3">{props.sidebarTop}</div>
 				)}
-				<nav className="flex lg:flex-col gap-1 px-3 pb-3 overflow-x-auto">
+				<nav className="flex lg:flex-col gap-1 px-3 pb-2 lg:pb-3 overflow-x-auto">
 					{props.nav.map((item, i) => (
 						<div key={item.id} className="contents">
 							{item.group !== props.nav[i - 1]?.group && (

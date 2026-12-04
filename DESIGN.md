@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D24 approved (see §6). Saved certificates: SC1, SC3, SC4 decided; SC2 open (§4c).
+> Status: decisions D1–D25 approved (see §6). Saved certificates: SC1–SC4 decided, not built yet (§4c).
 
 ## 1. Goal
 
@@ -21,6 +21,7 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | :--- | :--- |
 | `app/page.tsx` | Landing page |
 | `app/generate/page.tsx` | Dashboard: Generate tabs (School Profile / Student / Template) beside a shared live preview + Download; Account → Settings |
+| `components/fit-width.tsx` | Scales fixed-width content (the A4 preview) to its container's width, never above actual size |
 | `components/app-shell.tsx` | Dashboard frame: left sidebar (app name, school switcher, grouped navigation; a top bar on small screens) and the active section |
 | `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
 | `components/account-settings.tsx` | Account → Settings: signed-in email, sign out, change password, delete account |
@@ -135,6 +136,10 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
   - **Settings:** full width, no preview (see 4b).
   - **Start tab:** Student, or School Profile when no school is saved yet. Student and Template are disabled until the first school exists.
   - **Tabs are page state, not routes,** so the unsaved student form survives switching tabs. Routes would need the form state lifted into a shared layout.
+  - **Preview size:** `FitWidth` scales the A4 page to the preview panel's width (measured with ResizeObserver, capped at 100%). Exports are unaffected: PDF/DOCX are rebuilt from the layout, and PNG captures the page at its full A4 size.
+- **Mobile (D25), below the `lg` breakpoint:**
+  - **Header:** the sidebar becomes a top bar: the title, the school switcher and "+ New School" on one row, and the tabs scrolling sideways (group headings hidden).
+  - **One view at a time:** a sticky bottom bar with a **Form | Preview** toggle and Download. Download switches to Preview first (`flushSync`), so PNG captures a visible page and you see what you download.
 - **School default:** each school stores a `templateId` (Supabase `template_id`, default `slc`). It's set from the Template tab with "Set as default for <school>", which saves only that.
 - **Switching:** the cards (`components/template-picker.tsx`) switch the template for the current certificate. Each card is a live miniature drawn by `TCPage` scaled down with the current data, refreshed via `useDeferredValue`. A final dashed card opens "Suggest your TC format". Changing the school resets the choice to that school's default.
 - **Form:** generated from `FIELDS` in the order the template lists them, so only the inputs the template prints are shown:
@@ -253,7 +258,18 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
     - The owner can switch sharing off or regenerate the link. Links expire after 30 days.
     - The certificate also carries a QR code that opens a verification-only page (name, admission no., dates, school).
   - **Versioning (SC4):** each template gets a version, and saved certificates keep the version they were issued with, so later design changes don't alter them.
-- **Open (SC2):** storage shape. Either a JSON snapshot per certificate, or a student-record table plus a certificate table. Waiting on the user's decision.
+- **Storage (SC2): a frozen JSON snapshot per certificate.** It's the only option that both regenerates the same TC later and stays small.
+  - **Compared:**
+    - JSON snapshot: about 2–3 KB per TC, exact.
+    - Student table linked to the live school profile: about 1–2 KB, but school edits silently change old TCs unless the school is versioned too.
+    - Stored PDF: 50–300 KB, exact for PDF only.
+  - **Row:** `certificates(id, user_id, school_id, created_at, share_token, share_expires_at, data jsonb, hash)`.
+  - **`data`:** `{ v: 1, template: "slc@1", school: {...profile at issue time}, student: {...}, meta: {...} }`.
+    - `v` is the snapshot format version, for future migrations.
+    - `hash` is a SHA-256 of `data`, shown on the QR verification page to detect tampering.
+  - **Images:** the logo and student photo are stored as files named by content hash (e.g. `logos/<uid>/<sha256>.png`) and referenced by path, never embedded as base64. A new upload never changes an old TC. The student photo moves from base64 to storage on save.
+  - **Frozen templates (with SC4):** a published `id@version` (layout code and bundled fonts) is never edited. Design changes ship as a new version, and old TCs keep rendering with theirs.
+  - **Search:** expression indexes on `data` fields (admission no., name). A separate student table is added only if Excel bulk import needs one.
 - **Note:** this is children's personal data (DPDP Act 2023). Consent/terms, deletion and link exposure need a legal check before launch.
 
 ## 5. Feature Roadmap (to reach bulk Excel → TCs)
@@ -316,3 +332,4 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D22 | Settings dialog | One popup with School Profile / Template / Account tabs; template choice moved out of the form (superseded by D23) |
 | D23 | Dashboard layout | Permanent left sidebar (school switcher + Generate TC / School Profile / Template / Account), Cloudflare-style; sections are page state (superseded by D24) |
 | D24 | Grouped tabs + shared preview | Sidebar groups GENERATE (School Profile / Student / Template) and ACCOUNT (Settings); the live preview and Download stay beside every Generate tab |
+| D25 | Mobile layout | Preview scales to fit its panel (`FitWidth`); on phones a compact top bar and a sticky Form / Preview toggle with Download |
