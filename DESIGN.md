@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D22 approved (see §6). Saved certificates: SC1, SC3, SC4 decided; SC2 open (§4c).
+> Status: decisions D1–D24 approved (see §6). Saved certificates: SC1, SC3, SC4 decided; SC2 open (§4c).
 
 ## 1. Goal
 
@@ -20,14 +20,14 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | Path | Role |
 | :--- | :--- |
 | `app/page.tsx` | Landing page |
-| `app/generate/page.tsx` | Form (left), live preview (right), format toggle and Download, Settings dialog (School Profile / Template / Account tabs) |
-| `components/ui/tabbed-dialog.tsx` | Modal with tabs on the left (on top on small screens) |
+| `app/generate/page.tsx` | Dashboard: Generate tabs (School Profile / Student / Template) beside a shared live preview + Download; Account → Settings |
+| `components/app-shell.tsx` | Dashboard frame: left sidebar (app name, school switcher, grouped navigation; a top bar on small screens) and the active section |
 | `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
-| `components/account-settings.tsx` | Account tab: signed-in email, sign out, change password, delete account |
+| `components/account-settings.tsx` | Account → Settings: signed-in email, sign out, change password, delete account |
 | `components/ui/input-group.tsx`, `select-group.tsx` | Reusable form controls |
 | `components/ui/select-with-other.tsx` | Select plus an "Other …" text box (Board, Caste Category, Medium, Recognition Status) |
 | `components/ui/image-upload.tsx` | Upload / Change / Remove with thumbnail (school logo, student photo) |
-| `components/template-picker.tsx` | Template preview cards (live miniatures), shown in the Settings dialog's Template tab |
+| `components/template-picker.tsx` | Template preview cards (live miniatures), shown in the Template tab |
 | `components/suggest-format.tsx` | "Suggest a TC Format" dialog (file + note → Supabase) |
 | `lib/templates/model.ts` | Layout model (`TCLayout`, `Para`, `Col`, `Img`, `Run`), `FONTS`, `PAGE`, shared `metrics()` / `segments()` |
 | `lib/templates/index.ts` | Template registry (`TEMPLATES`, `DEFAULT_TEMPLATE`, `templateOf()`) |
@@ -124,12 +124,17 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - **Not reproduced:** the sample schools' own branding, i.e. the state logos and the "EDUCATION FIRST" watermark in sample 2.
 
 ### Template selection and form (D19)
-- **Settings dialog (D22):** `/generate` has one Settings popup with tabs down the left:
-  - **School Profile:** the school form and Save
-  - **Template:** the preview cards and "Set as default for <school>"
-  - **Account:** see 4b
-  - The header has "+ New School" and "Settings". The top card shows "Template: <name>" with a **Change** button that opens the Template tab.
-  - Until the first school is saved, the dialog can't be closed.
+- **Dashboard layout (D24, replaces D23; D22 popup before it):** `/generate` is a dashboard with a permanent left sidebar, like the Cloudflare dashboard (`components/app-shell.tsx`). On small screens the sidebar becomes a top bar with horizontal tabs (group headings hidden).
+  - **Sidebar:** the app name, the active-school switcher with "+ New School", then grouped tabs:
+    - **GENERATE:** **School Profile**, **Student**, **Template**
+    - **ACCOUNT:** **Settings**
+  - **Generate tabs:** the active tab's content on the left, and on the right the live preview shared by all three, under a sticky bar with "Template: <name>", the format toggle and Download. Every edit (school details, student fields, template choice) shows in the preview immediately.
+    - **School Profile:** the school form and Save.
+    - **Student:** Session, the student form, Clear Data.
+    - **Template:** the preview cards and "Set as default for <school>".
+  - **Settings:** full width, no preview (see 4b).
+  - **Start tab:** Student, or School Profile when no school is saved yet. Student and Template are disabled until the first school exists.
+  - **Tabs are page state, not routes,** so the unsaved student form survives switching tabs. Routes would need the form state lifted into a shared layout.
 - **School default:** each school stores a `templateId` (Supabase `template_id`, default `slc`). It's set from the Template tab with "Set as default for <school>", which saves only that.
 - **Switching:** the cards (`components/template-picker.tsx`) switch the template for the current certificate. Each card is a live miniature drawn by `TCPage` scaled down with the current data, refreshed via `useDeferredValue`. A final dashed card opens "Suggest your TC format". Changing the school resets the choice to that school's default.
 - **Form:** generated from `FIELDS` in the order the template lists them, so only the inputs the template prints are shown:
@@ -216,7 +221,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | `app/login/page.tsx` | Auth UI, using `InputGroup` (now also `email` / `password` types) |
 | `app/generate/page.tsx` | Session gate, Sign out, async save with a "Saving…" state, import banner |
 
-**Account tab (D22):**
+**Account → Settings (D22–D24):**
 - Shows the signed-in email and a Sign out button.
 - **Change password:** current password (re-checked by signing in again), then the new password with the strength meter and confirmation.
 - **Delete account:** requires the password and typing DELETE.
@@ -308,4 +313,6 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D19 | Template selection | Preview cards (live miniatures); per-school default (`template_id`) + switch on /generate; the form shows only the template's fields |
 | D20 | Student photo | Optional upload kept with the form data; "Affix Photo" box when empty |
 | D21 | Format suggestions | Private bucket + `format_suggestions` table, reviewed in the Supabase dashboard; email alerts later |
-| D22 | Settings dialog | One popup with School Profile / Template / Account tabs on the left; template choice moved out of the form |
+| D22 | Settings dialog | One popup with School Profile / Template / Account tabs; template choice moved out of the form (superseded by D23) |
+| D23 | Dashboard layout | Permanent left sidebar (school switcher + Generate TC / School Profile / Template / Account), Cloudflare-style; sections are page state (superseded by D24) |
+| D24 | Grouped tabs + shared preview | Sidebar groups GENERATE (School Profile / Student / Template) and ACCOUNT (Settings); the live preview and Download stay beside every Generate tab |
