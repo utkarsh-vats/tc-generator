@@ -6,7 +6,7 @@ import { TCData } from "@/lib/types";
 import { TCPage } from "@/components/tc-page";
 
 const THUMB = 116; // px, card preview width
-const ZOOM = THUMB / ((PAGE.width * 96) / 25.4); // A4 width in CSS px → thumbnail
+const SCALE = THUMB / ((PAGE.width * 96) / 25.4); // A4 width in CSS px → thumbnail (transform, not zoom: Safari zoom keeps text full size)
 
 // Template cards with live miniature previews of the current data; optional "suggest" card
 export function TemplatePicker(props: {
@@ -38,7 +38,7 @@ export function TemplatePicker(props: {
 								className="overflow-hidden rounded border border-slate-200 bg-white pointer-events-none"
 								style={{ width: THUMB, height: Math.round(THUMB * (PAGE.height / PAGE.width)) }}
 							>
-								<div style={{ zoom: ZOOM }}>
+								<div style={{ transform: `scale(${SCALE})`, transformOrigin: "top left" }}>
 									<TCPage layout={t.build(data)} />
 								</div>
 							</div>

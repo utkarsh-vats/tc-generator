@@ -136,7 +136,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
   - **Settings:** full width, no preview (see 4b).
   - **Start tab:** Student, or School Profile when no school is saved yet. Student and Template are disabled until the first school exists.
   - **Tabs are page state, not routes,** so the unsaved student form survives switching tabs. Routes would need the form state lifted into a shared layout.
-  - **Preview size:** `FitWidth` scales the A4 page to the preview panel's width (measured with ResizeObserver, capped at 100%). Exports are unaffected: PDF/DOCX are rebuilt from the layout, and PNG captures the page at its full A4 size.
+  - **Preview size:** `FitWidth` scales the A4 page to the preview panel's width (measured with ResizeObserver, capped at 100%). It uses `transform: scale()`, not CSS `zoom`: iOS Safari's zoom shrinks boxes but keeps text full size, so text overlaps. The template-card miniatures use a fixed transform for the same reason. Exports are unaffected: PDF/DOCX are rebuilt from the layout, and PNG captures the page at its full A4 size.
 - **Mobile (D25), below the `lg` breakpoint:**
   - **Header:** the sidebar becomes a top bar: the title, the school switcher and "+ New School" on one row, and the tabs scrolling sideways (group headings hidden).
   - **One view at a time:** a sticky bottom bar with a **Form | Preview** toggle and Download. Download switches to Preview first (`flushSync`), so PNG captures a visible page and you see what you download.
