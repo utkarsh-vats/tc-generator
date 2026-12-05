@@ -13,15 +13,17 @@ export function FitWidth(props: { width: number; children: ReactNode }) {
 	useEffect(() => {
 		const observer = new ResizeObserver(() => {
 			const scale = Math.min(1, outer.current!.clientWidth / props.width);
-			setBox({ scale, height: inner.current!.offsetHeight * scale }); // transform doesn't shrink the layout box
+			const height = Math.ceil(inner.current!.offsetHeight * scale); // transform doesn't shrink the layout box
+			setBox((b) => (b.scale === scale && b.height === height ? b : { scale, height }));
 		});
 		observer.observe(outer.current!);
 		observer.observe(inner.current!);
 		return () => observer.disconnect();
 	}, [props.width]);
 
+	// items-start: the content keeps its natural height, so setting the wrapper's height can't feed back into the measurement
 	return (
-		<div ref={outer} className="w-full flex justify-center overflow-hidden" style={{ height: box.height || undefined }}>
+		<div ref={outer} className="w-full flex justify-center items-start overflow-hidden" style={{ height: box.height || undefined }}>
 			<div
 				ref={inner}
 				className="shrink-0"
