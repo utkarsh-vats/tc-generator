@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D25 approved (see §6). Saved certificates: SC1–SC4 decided, not built yet (§4c).
+> Status: decisions D1–D26 approved (see §6). Saved certificates: SC1–SC4 decided, not built yet (§4c).
 
 ## 1. Goal
 
@@ -21,6 +21,7 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | :--- | :--- |
 | `app/page.tsx` | Landing page |
 | `app/generate/page.tsx` | Dashboard: Generate tabs (School Profile / Student / Template) beside a shared live preview + Download; Account → Settings |
+| `components/analytics.tsx` | Vercel Analytics page views; strips the URL hash and all non-`utm_*` query params (auth tokens) before sending |
 | `components/fit-width.tsx` | Scales fixed-width content (the A4 preview) to its container's width, never above actual size |
 | `components/app-shell.tsx` | Dashboard frame: left sidebar (app name, school switcher, grouped navigation; a top bar on small screens) and the active section |
 | `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
@@ -333,3 +334,4 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D23 | Dashboard layout | Permanent left sidebar (school switcher + Generate TC / School Profile / Template / Account), Cloudflare-style; sections are page state (superseded by D24) |
 | D24 | Grouped tabs + shared preview | Sidebar groups GENERATE (School Profile / Student / Template) and ACCOUNT (Settings); the live preview and Download stay beside every Generate tab |
 | D25 | Mobile layout | Preview scales to fit its panel (`FitWidth`); on phones a compact top bar and a sticky Form / Preview toggle with Download |
+| D26 | Analytics | Vercel Analytics (`@vercel/analytics`, cookieless) in the root layout; URLs keep only `utm_*` params so campaign links are attributed and auth tokens never leave the app. Share-link paths (`/c/<token>`) must be redacted the same way when they ship |
