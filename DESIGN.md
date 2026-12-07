@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D27 approved (see §6). Saved certificates built (§4c).
+> Status: decisions D1–D28 approved (see §6). Saved certificates built (§4c); schema changes go through Supabase CLI migrations (§4b).
 
 ## 1. Goal
 
@@ -215,7 +215,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - `/generate` redirects to `/login` without a session and has a Sign out button.
 - Phone sign-in is deferred, because it needs a paid SMS provider.
 
-**Data model** (`supabase/schema.sql`, safe to re-run):
+**Data model** (`supabase/migrations/`; the baseline is the former `schema.sql`):
 - **`public.schools`:** one typed column per `SchoolInfo` field, not JSON.
   - `name` is required. `board`, `medium` and `recognition_status` are limited to the same options as `lib/types.ts`; adding an option means updating both.
   - Other fields are optional, and empty strings are stored as NULL.
@@ -244,14 +244,22 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - `submitFormatSuggestion()` uploads the file to the private `suggestions` bucket at `<user id>/<uuid>-<file name>` and inserts a `format_suggestions` row: owner, school, path, name, note, and a `status` of new / in progress / done / declined.
 - The bucket enforces the size limit and the allowed file types. Access rules let users add and see only their own suggestions.
 - Review happens in the Supabase dashboard (Table Editor → `format_suggestions`, Storage → `suggestions`). Email alerts (e.g. via a free Zoho account) are planned for later.
-- **Re-run `supabase/schema.sql`** after this change. It adds `society`, `website` and `template_id` to `schools`, plus the suggestions table and bucket; re-running is safe.
+- The suggestions table and bucket, plus `society`, `website` and `template_id` on `schools`, are part of the baseline migration.
 
 **One-time setup:**
 1. Create a Supabase project.
-2. Run `supabase/schema.sql` in the SQL editor.
+2. `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npm run db:push` to apply every migration.
 3. In Auth → Providers, make sure Email is enabled.
-4. In Auth → URL Configuration, set the Site URL (e.g. `http://localhost:3000`) and add `/login` and `/generate` as redirect URLs.
-5. Put the project URL and publishable key in `.env.local`, then restart the dev server.
+4. In Auth → URL Configuration, set the Site URL (`https://tcg.obtuse.in`) and allow `https://tcg.obtuse.in/**`, `http://localhost:3001/**` and this project's Vercel previews (`https://tc-generator-*-utkarsh-vats-projects.vercel.app/**`), never all of `*.vercel.app`.
+5. Put the project URL and publishable key in `.env.local` and in Vercel's environment variables (the same project), then restart the dev server or redeploy.
+6. Auth → Emails: SMTP through Resend (`noreply@obtuse.in`), and each template's subject and body from `supabase/templates/` (subject on the file's first line). Every email ends with the team signature and points replies to `support@obtuse.in`.
+
+**Migrations (D28):**
+- `supabase/migrations/` holds every schema change as a timestamped SQL file; the Supabase CLI (pinned dev dependency) applies them.
+- New change: `npm run db:new <name>`, write the SQL, then `npm run db:push` to apply it to the linked project. Applied migrations are never edited; a fix is a new migration.
+- `20261207000000_baseline.sql` is the schema built before migrations. It was already live, so it was marked applied (`npx supabase migration repair --status applied 20261207000000`) rather than pushed.
+- Ship a migration before the app code that needs it; drop old columns only once no deployed build uses them.
+- `supabase/config.jsonc` configures only the optional local stack (Docker); the hosted project is configured in the dashboard.
 
 ## 4c. Saved Certificates & Sharing (D27)
 
@@ -260,7 +268,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - **Sidebar:** a new RECORDS group with the **Saved Certificates** tab.
   - The list is on the left; the open certificate is previewed on the right with Download.
   - Saved certificates are read-only. **Copy to form** puts the student details back into the Student tab (same school and template) for corrections.
-- **Database (`supabase/schema.sql`):**
+- **Database (baseline migration):**
   - The `certificates` table: owners can select, insert and delete, never update.
   - A before-insert trigger enforces the limit (advisory lock per user), computes `hash` = SHA-256 of `data` in the database, and clears any share fields.
   - Sharing goes only through `share_certificate()` / `unshare_certificate()`: a random 36-hex-character token, expiring after 30 days.
@@ -269,8 +277,11 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
     - `verify_certificate(id)` returns only the key facts.
     - `is_shared_file(path)` backs a storage policy that lets anyone read just the logo/photo of an actively shared certificate.
   - **Buckets:** a new private `photos` bucket (2 MB). The snapshot's copy of the logo goes into the `logos` bucket under its content hash; the school profile's own logo path is unchanged.
-- **QR:** when the school's **QR Code on Saved Certificates** setting is on (default), the saved layout gets a 15 mm QR captioned "Scan to verify" that links to `/v/<id>`.
-  - It sits in the bottom-right margin; a template can move it with `qrX` (the classic SLC places it left of the signature).
+- **QR:** the school's **QR Code on Saved Certificates** setting (`qr_position`: Front, the default / Back / Off) adds a 15 mm QR captioned "Scan to verify" that links to `/v/<id>`.
+  - **Front:** the bottom-right margin; a template can move it with `qrX` (the classic SLC places it left of the signature).
+  - **Back:** bottom-centre of the back page, drawn as a layout image with `back: true` (preview, PDF and DOCX). Without a back page it falls back to the front.
+  - Front is the default because verification QRs on Indian documents usually sit there, and copies often omit the back.
+  - Older snapshots carry `showQr` instead; `false` reads as Off.
   - Unsaved downloads have no QR.
 - **Template versions:** each template has a `version`, and snapshots store `id@version`. `templateAt(ref)` resolves the current build or an entry in `ARCHIVED`, so a layout change means bumping `version` and archiving the old build.
 - **Phones:** the bottom bar is only the Form / Preview toggle (List / Preview in Saved Certificates). Download sits in the viewer bar.
@@ -358,3 +369,4 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D25 | Mobile layout | Preview scales to fit its panel (`FitWidth`); on phones a compact top bar and a sticky Form / Preview toggle with Download |
 | D26 | Analytics | Vercel Analytics (`@vercel/analytics`, cookieless) in the root layout; URLs keep only `utm_*` params so campaign links are attributed and auth tokens never leave the app. Share-link paths (`/c/<token>`) are generalised to `/c/[token]` and `/v/[id]` |
 | D27 | Saved certificates | Frozen JSON snapshots (5 per user, enforced in the database), read-only with Copy to form, 30-day share links, QR verification page, template versions; see §4c |
+| D28 | Migrations + QR position | Schema changes as Supabase CLI migrations (`supabase/migrations/`, manual `db push`, no GitHub auto-apply yet); per-school QR position Front / Back (bottom-centre) / Off |

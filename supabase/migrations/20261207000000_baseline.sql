@@ -1,5 +1,6 @@
--- /supabase/schema.sql
--- Run once in the Supabase SQL editor. Re-running is safe.
+-- /supabase/migrations/20261207000000_baseline.sql
+-- Baseline: the schema as built before migrations (formerly supabase/schema.sql). Already applied to
+-- the live project, so it is marked applied with `supabase migration repair` rather than pushed.
 
 -- School profiles: one row per school, owned by the signed-in user
 create table if not exists public.schools (

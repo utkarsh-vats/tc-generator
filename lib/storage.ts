@@ -93,7 +93,7 @@ const COLUMNS = {
     showHeaderLogo: "show_header_logo",
     showWatermark: "show_watermark",
     showBackPage: "show_back_page",
-    showQr: "show_qr",
+    qrPosition: "qr_position",
 } as const satisfies Partial<Record<keyof SchoolInfo, string>>;
 
 const FIELDS = Object.keys(COLUMNS) as (keyof typeof COLUMNS)[];

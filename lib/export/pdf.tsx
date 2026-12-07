@@ -115,6 +115,15 @@ const watermark = (src: string) => (
 );
 
 // Expects images and the watermark already resolved to PNG data URLs (watermark faded)
+const images = (l: Rendered["layout"], back: boolean) =>
+	l.images.map(
+		(img, j) =>
+			img.src &&
+			!!img.back === back && (
+				<Image key={j} src={img.src} style={{ position: "absolute", left: mm(img.x), top: mm(img.y), width: mm(img.w), height: mm(img.h) }} />
+			),
+	);
+
 export function toPdf(items: Rendered[]): Promise<Blob> {
 	return pdf(
 		<Document>
@@ -125,17 +134,15 @@ export function toPdf(items: Rendered[]): Promise<Blob> {
 					style={{ paddingTop: mm(l.margin.top), paddingHorizontal: mm(l.margin.x), fontFamily: FONTS[l.base.font].pdf, fontSize: l.base.size }}
 				>
 					{faded && l.showWatermark && watermark(faded)}
-					{l.images.map(
-						(img, j) =>
-							img.src && (
-								<Image key={j} src={img.src} style={{ position: "absolute", left: mm(img.x), top: mm(img.y), width: mm(img.w), height: mm(img.h) }} />
-							),
-					)}
+					{images(l, false)}
 					{l.body.map((p, j) => (
 						<Paragraph key={j} p={p} l={l} />
 					))}
 				</Page>,
-				...(l.backPage ? [<Page key={`${i}-back`} size="A4">{faded && watermark(faded)}</Page>] : []),
+				...(l.backPage ? [<Page key={`${i}-back`} size="A4">
+							{faded && watermark(faded)}
+							{images(l, true)}
+						</Page>] : []),
 			])}
 		</Document>,
 	).toBlob();

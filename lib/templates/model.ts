@@ -47,6 +47,7 @@ export interface Img {
 	w: number;
 	h: number;
 	frame?: string;
+	back?: boolean; // drawn on the back page instead of the front
 }
 
 export interface TCLayout {

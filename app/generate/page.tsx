@@ -564,9 +564,9 @@ const GenerateTCPage = () => {
 										/>
 										<SelectGroup
 											label="QR Code on Saved Certificates"
-											value={(tcData.school.showQr ?? true) ? "Yes" : "No"}
-											onChange={(e) => updateSchool("showQr", e === "Yes")}
-											options={["Yes", "No"]}
+											value={{ front: "Front", back: "Back", off: "Off" }[tcData.school.qrPosition ?? "front"]}
+											onChange={(e) => updateSchool("qrPosition", e.toLowerCase())}
+											options={["Front", "Back", "Off"]}
 											required={false}
 										/>
 									</div>

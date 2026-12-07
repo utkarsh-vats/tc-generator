@@ -87,7 +87,7 @@ function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
 	);
 }
 
-// HTML renderer: live preview and PNG export. "back" is the watermark-only reverse side.
+// HTML renderer: live preview and PNG export. "back" is the reverse side (watermark and any `back` images).
 export function TCPage({ layout: l, side = "front", ref }: { layout: TCLayout; side?: "front" | "back"; ref?: Ref<HTMLDivElement> }) {
 	const watermark = l.watermark && (side === "back" || l.showWatermark);
 	return (
@@ -110,9 +110,9 @@ export function TCPage({ layout: l, side = "front", ref }: { layout: TCLayout; s
 					style={{ left: mm(W.cx - W.size / 2), top: mm(W.cy - W.size / 2), width: mm(W.size), height: mm(W.size), opacity: W.opacity }}
 				/>
 			)}
-			{side === "front" && (
-				<>
-					{l.images.map((img, i) => {
+			{l.images
+				.filter((img) => !!img.back === (side === "back"))
+				.map((img, i) => {
 						const pos: CSSProperties = { left: mm(img.x), top: mm(img.y), width: mm(img.w), height: mm(img.h) };
 						if (img.src) return <img key={i} src={img.src} alt="" className="absolute -z-10 object-contain" style={pos} />;
 						return (
@@ -126,12 +126,8 @@ export function TCPage({ layout: l, side = "front", ref }: { layout: TCLayout; s
 								</div>
 							)
 						);
-					})}
-					{l.body.map((p, i) => (
-						<Paragraph key={i} p={p} l={l} />
-					))}
-				</>
-			)}
+				})}
+			{side === "front" && l.body.map((p, i) => <Paragraph key={i} p={p} l={l} />)}
 		</div>
 	);
 }

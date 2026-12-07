@@ -31,7 +31,7 @@ export function getDefaults(): TCData {
         showHeaderLogo: true,
         showWatermark: false,
         showBackPage: false,
-        showQr: true,
+        qrPosition: "front",
     };
     const defaultCertificateMeta: CertificateMeta = {
         tcSerialNumber: "",

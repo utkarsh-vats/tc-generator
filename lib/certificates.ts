@@ -142,7 +142,7 @@ export async function verifyCertificate(id: string): Promise<Verification | null
 export const shareUrl = (token: string) => `${location.origin}/c/${token}`;
 export const verifyUrl = (id: string) => `${location.origin}/v/${id}`;
 
-// QR (bottom-right margin) linking to the verification page, captioned "Scan to verify"
+// QR (front bottom-right, or back bottom-centre) linking to the verification page, captioned "Scan to verify"
 const QR = { size: 15, right: 6, bottom: 5 }; // mm
 async function qrImage(url: string): Promise<string> {
 	const c = document.createElement("canvas");
@@ -169,10 +169,12 @@ export async function openCertificate(cert: SavedCertificate): Promise<{ data: T
 	const template = templateAt(s.template);
 	if (!template) return { data, layout: null };
 	const layout = template.build(data);
-	if (s.school.showQr !== false) {
+	const position = s.school.qrPosition ?? (s.school.showQr === false ? "off" : "front");
+	if (position !== "off") {
 		const h = (QR.size * 344) / 300;
-		const x = template.qrX ?? PAGE.width - QR.right - QR.size;
-		layout.images = [...layout.images, { src: await qrImage(verifyUrl(cert.id)), x, y: PAGE.height - QR.bottom - h, w: QR.size, h }];
+		const back = position === "back" && layout.backPage; // no back page: falls back to the front
+		const x = back ? (PAGE.width - QR.size) / 2 : (template.qrX ?? PAGE.width - QR.right - QR.size);
+		layout.images = [...layout.images, { src: await qrImage(verifyUrl(cert.id)), x, y: PAGE.height - QR.bottom - h, w: QR.size, h, back }];
 	}
 	return { data, layout };
 }

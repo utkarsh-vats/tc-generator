@@ -112,9 +112,9 @@ export function toDocx(items: Rendered[]): Promise<Blob> {
 					margin: { top: twip(l.margin.top), bottom: 0, left: twip(l.margin.x), right: twip(l.margin.x) },
 				};
 				// Pictures float behind the text at their page positions, anchored in the first paragraph
-				const pictures = [
-					...l.images.flatMap((img) =>
-						img.src
+				const pictures = (back: boolean) =>
+					l.images.flatMap((img) =>
+						img.src && !!img.back === back
 							? [
 									image(img.src, img.w, img.h, {
 										horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: emu(img.x) },
@@ -123,13 +123,13 @@ export function toDocx(items: Rendered[]): Promise<Blob> {
 									}),
 								]
 							: [],
-					),
-					...(faded && l.showWatermark ? [watermark(faded)] : []),
-				];
+					);
 				const body = l.body.map((p) => paragraph(p, l));
 				return [
-					{ properties: { page }, children: [new Paragraph({ spacing: { line: 1, lineRule: "exact" as const, after: 0 }, children: pictures }), ...body] },
-					...(l.backPage ? [{ properties: { page }, children: [new Paragraph({ children: faded ? [watermark(faded)] : [] })] }] : []),
+					{ properties: { page }, children: [new Paragraph({ spacing: { line: 1, lineRule: "exact" as const, after: 0 }, children: [...pictures(false), ...(faded && l.showWatermark ? [watermark(faded)] : [])] }), ...body] },
+					...(l.backPage
+						? [{ properties: { page }, children: [new Paragraph({ children: [...pictures(true), ...(faded ? [watermark(faded)] : [])] })] }]
+						: []),
 				];
 			}),
 		}),
