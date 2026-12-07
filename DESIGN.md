@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D26 approved (see §6). Saved certificates: SC1–SC4 decided, not built yet (§4c).
+> Status: decisions D1–D27 approved (see §6). Saved certificates built (§4c).
 
 ## 1. Goal
 
@@ -21,7 +21,12 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | :--- | :--- |
 | `app/page.tsx` | Landing page |
 | `app/generate/page.tsx` | Dashboard: Generate tabs (School Profile / Student / Template) beside a shared live preview + Download; Account → Settings |
-| `components/analytics.tsx` | Vercel Analytics page views; strips the URL hash and all non-`utm_*` query params (auth tokens) before sending |
+| `components/analytics.tsx` | Vercel Analytics page views; strips the URL hash and all non-`utm_*` query params (auth tokens) and generalises `/c/<token>`, `/v/<id>` before sending |
+| `components/certificate-viewer.tsx` | Preview fitted to its column under a sticky bar (title, actions, format toggle, Download); live preview, saved certificates and the share page |
+| `components/saved-certificates.tsx` | Saved Certificates list: open, share link (create / copy / new / stop), verification page, Copy to form, delete |
+| `lib/certificates.ts` | Snapshot save/load/delete, content-addressed image copies, share RPCs, public lookups, verification QR |
+| `app/c/[token]/page.tsx` | Public share page: full certificate with download while the link is active |
+| `app/v/[id]/page.tsx` | Public verification page (QR target): key facts and fingerprint |
 | `components/fit-width.tsx` | Scales fixed-width content (the A4 preview) to its container's width, never above actual size |
 | `components/app-shell.tsx` | Dashboard frame: left sidebar (app name, school switcher, grouped navigation; a top bar on small screens) and the active section |
 | `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
@@ -248,10 +253,27 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 4. In Auth → URL Configuration, set the Site URL (e.g. `http://localhost:3000`) and add `/login` and `/generate` as redirect URLs.
 5. Put the project URL and publishable key in `.env.local`, then restart the dev server.
 
-## 4c. Saved Certificates & Sharing (planned; D2 storage open)
+## 4c. Saved Certificates & Sharing (D27)
 
-- **Status:** not built. Today only school profiles and logos are stored. Student data and generated TCs live only in the open tab.
-- **Plan:** a "Save" action next to Download, a "My Certificates" list (open, download, share, delete), share links, and per-plan limits.
+- **Status:** built (D27).
+- **Save:** a "Save (n/5)" button in the live-preview bar. It copies the logo and photo to content-addressed storage, inserts the snapshot, and opens it in the Saved Certificates tab.
+- **Sidebar:** a new RECORDS group with the **Saved Certificates** tab.
+  - The list is on the left; the open certificate is previewed on the right with Download.
+  - Saved certificates are read-only. **Copy to form** puts the student details back into the Student tab (same school and template) for corrections.
+- **Database (`supabase/schema.sql`):**
+  - The `certificates` table: owners can select, insert and delete, never update.
+  - A before-insert trigger enforces the limit (advisory lock per user), computes `hash` = SHA-256 of `data` in the database, and clears any share fields.
+  - Sharing goes only through `share_certificate()` / `unshare_certificate()`: a random 36-hex-character token, expiring after 30 days.
+  - Public lookups through security-definer functions:
+    - `get_shared_certificate(token)` returns the full snapshot behind an active link.
+    - `verify_certificate(id)` returns only the key facts.
+    - `is_shared_file(path)` backs a storage policy that lets anyone read just the logo/photo of an actively shared certificate.
+  - **Buckets:** a new private `photos` bucket (2 MB). The snapshot's copy of the logo goes into the `logos` bucket under its content hash; the school profile's own logo path is unchanged.
+- **QR:** when the school's **QR Code on Saved Certificates** setting is on (default), the saved layout gets a 15 mm QR captioned "Scan to verify" that links to `/v/<id>`.
+  - It sits in the bottom-right margin; a template can move it with `qrX` (the classic SLC places it left of the signature).
+  - Unsaved downloads have no QR.
+- **Template versions:** each template has a `version`, and snapshots store `id@version`. `templateAt(ref)` resolves the current build or an entry in `ARCHIVED`, so a layout change means bumping `version` and archiving the old build.
+- **Phones:** the bottom bar is only the Form / Preview toggle (List / Preview in Saved Certificates). Download sits in the viewer bar.
 - **Decided:**
   - **Limit (SC1):** Free = 5 saved certificates *at a time*; deleting one frees a slot. Enforced in the database, not just in the UI. Paid tiers come later as new plan rows plus payments (e.g. Razorpay).
   - **Share links (SC3):**
@@ -334,4 +356,5 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D23 | Dashboard layout | Permanent left sidebar (school switcher + Generate TC / School Profile / Template / Account), Cloudflare-style; sections are page state (superseded by D24) |
 | D24 | Grouped tabs + shared preview | Sidebar groups GENERATE (School Profile / Student / Template) and ACCOUNT (Settings); the live preview and Download stay beside every Generate tab |
 | D25 | Mobile layout | Preview scales to fit its panel (`FitWidth`); on phones a compact top bar and a sticky Form / Preview toggle with Download |
-| D26 | Analytics | Vercel Analytics (`@vercel/analytics`, cookieless) in the root layout; URLs keep only `utm_*` params so campaign links are attributed and auth tokens never leave the app. Share-link paths (`/c/<token>`) must be redacted the same way when they ship |
+| D26 | Analytics | Vercel Analytics (`@vercel/analytics`, cookieless) in the root layout; URLs keep only `utm_*` params so campaign links are attributed and auth tokens never leave the app. Share-link paths (`/c/<token>`) are generalised to `/c/[token]` and `/v/[id]` |
+| D27 | Saved certificates | Frozen JSON snapshots (5 per user, enforced in the database), read-only with Copy to form, 30-day share links, QR verification page, template versions; see §4c |

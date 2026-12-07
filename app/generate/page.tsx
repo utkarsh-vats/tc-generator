@@ -1,8 +1,7 @@
 // /app/generate/page.tsx
 
 "use client";
-import { useState, useEffect, useRef } from "react";
-import { flushSync } from "react-dom";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { InputGroup } from "@/components/ui/input-group";
 import { SelectGroup } from "@/components/ui/select-group";
@@ -12,7 +11,8 @@ import { SuggestFormat } from "@/components/suggest-format";
 import { TemplatePicker } from "@/components/template-picker";
 import { AccountSettings } from "@/components/account-settings";
 import { AppShell } from "@/components/app-shell";
-import { FitWidth } from "@/components/fit-width";
+import { CertificateViewer } from "@/components/certificate-viewer";
+import { SavedCertificates } from "@/components/saved-certificates";
 import { getDefaults } from "@/lib/defaults";
 import {
 	loadSchools,
@@ -23,10 +23,23 @@ import {
 	SavedSchools,
 } from "@/lib/storage";
 import { getSupabase } from "@/lib/supabase";
-import { DEFAULT_TEMPLATE, PAGE, templateOf } from "@/lib/templates";
+import {
+	DEFAULT_TEMPLATE,
+	TCLayout,
+	templateAt,
+	templateOf,
+} from "@/lib/templates";
 import { FIELDS, FieldKey } from "@/lib/fields";
-import { downloadTC, FORMATS, Format } from "@/lib/export";
-import { TCPage } from "@/components/tc-page";
+import {
+	MAX_SAVED,
+	SavedCertificate,
+	deleteCertificate,
+	loadCertificates,
+	openCertificate,
+	saveCertificate,
+	shareCertificate,
+	unshareCertificate,
+} from "@/lib/certificates";
 import {
 	TCData,
 	SchoolInfo,
@@ -37,12 +50,13 @@ import {
 	RECOGNITION_STATUSES,
 } from "@/lib/types";
 
-type Section = "school" | "student" | "template" | "settings";
+type Section = "school" | "student" | "template" | "saved" | "settings";
 
 const SECTIONS: { id: Section; label: string; group: string }[] = [
 	{ id: "school", label: "School Profile", group: "Generate" },
 	{ id: "student", label: "Student", group: "Generate" },
 	{ id: "template", label: "Template", group: "Generate" },
+	{ id: "saved", label: "Saved Certificates", group: "Records" },
 	{ id: "settings", label: "Settings", group: "Account" },
 ];
 
@@ -51,15 +65,17 @@ const GenerateTCPage = () => {
 	const [tcData, setTcData] = useState<TCData>(getDefaults());
 	const [savedSchools, setSavedSchools] = useState<SavedSchools>([]);
 	const [section, setSection] = useState<Section>("student");
-	const [format, setFormat] = useState<Format>("PDF");
 	const [mobileView, setMobileView] = useState<"form" | "preview">("form"); // phones show one at a time
-	const [downloading, setDownloading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [localCount, setLocalCount] = useState(0); // schools left in this browser to import
 	const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE);
 	const [showSuggest, setShowSuggest] = useState(false);
-	const frontRef = useRef<HTMLDivElement>(null);
-	const backRef = useRef<HTMLDivElement>(null);
+	const [certs, setCerts] = useState<SavedCertificate[]>([]);
+	const [opened, setOpened] = useState<{
+		cert: SavedCertificate;
+		data: TCData;
+		layout: TCLayout | null;
+	} | null>(null);
 	const template = templateOf(templateId);
 	const layout = template.build(tcData);
 
@@ -76,6 +92,9 @@ const GenerateTCPage = () => {
 			} = await getSupabase().auth.getSession();
 			if (!session) return router.replace("/login");
 
+			loadCertificates()
+				.then(setCerts)
+				.catch((e) => console.error("Loading saved certificates failed:", e));
 			const schools = await loadSchools();
 			const local = loadLocalSchools().length;
 			setSavedSchools(schools);
@@ -251,35 +270,75 @@ const GenerateTCPage = () => {
 		);
 	};
 
-	const handleDownload = async () => {
-		flushSync(() => setMobileView("preview")); // PNG captures the visible preview
-		setDownloading(true);
+	const openSaved = async (cert: SavedCertificate) => {
 		try {
-			await downloadTC(
-				format,
-				[layout],
-				[frontRef.current, backRef.current].filter((n) => n !== null),
-				tcData.student.studentName || "TC",
-			);
+			setOpened({ cert, ...(await openCertificate(cert)) });
 		} catch (e) {
-			console.error("Download failed:", e);
-			alert(
-				"Download failed. If the logo is a web link, try an uploaded image instead.",
-			);
-		} finally {
-			setDownloading(false);
+			console.error("Opening certificate failed:", e);
+			alert(`Could not open the certificate: ${errorMessage(e)}`);
 		}
 	};
 
-	const downloadButton = (
-		<button
-			onClick={handleDownload}
-			disabled={downloading}
-			className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm whitespace-nowrap transition-colors disabled:opacity-50"
-		>
-			{downloading ? "Preparing…" : "Download ↓"}
-		</button>
-	);
+	// Keeps the list and the open certificate in sync after a share change
+	const patchCert = (id: string, patch: Partial<SavedCertificate>) => {
+		setCerts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+		setOpened((o) =>
+			o && o.cert.id === id ? { ...o, cert: { ...o.cert, ...patch } } : o,
+		);
+	};
+
+	// Runs a saved-certificate action with the busy flag and an error alert
+	const certAction = async (label: string, action: () => Promise<void>) => {
+		setSaving(true);
+		try {
+			await action();
+		} catch (e) {
+			console.error(`${label} failed:`, e);
+			alert(`${label} failed: ${errorMessage(e)}`);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const handleSaveCertificate = () => {
+		if (!tcData.student.studentName.trim())
+			return alert("Enter the student's name before saving.");
+		return certAction("Saving the certificate", async () => {
+			const cert = await saveCertificate(tcData, templateId);
+			setCerts((prev) => [cert, ...prev]);
+			await openSaved(cert);
+			setSection("saved");
+		});
+	};
+
+	const handleDeleteCertificate = (cert: SavedCertificate) => {
+		const name = cert.data.student.studentName || "this student";
+		if (
+			!confirm(
+				`Delete the saved certificate for ${name}? Its share link stops working.`,
+			)
+		)
+			return;
+		return certAction("Deleting the certificate", async () => {
+			await deleteCertificate(cert, certs);
+			setCerts((prev) => prev.filter((c) => c.id !== cert.id));
+			setOpened((o) => (o?.cert.id === cert.id ? null : o));
+		});
+	};
+
+	// Corrections: the saved student details go back into the form under the same school and template
+	const handleCopyToForm = async (cert: SavedCertificate) => {
+		const { data } =
+			opened?.cert.id === cert.id ? opened : await openCertificate(cert);
+		const school = savedSchools.find(
+			(s) => s.schoolID === cert.data.school.schoolID,
+		);
+		if (school) selectSchool(school);
+		setTcData((prev) => ({ ...prev, student: data.student, meta: data.meta }));
+		setTemplateId(cert.data.template.split("@")[0]);
+		setSection("student");
+		setMobileView("form");
+	};
 
 	return (
 		<AppShell
@@ -290,7 +349,10 @@ const GenerateTCPage = () => {
 					(x.id === "student" || x.id === "template"),
 			}))}
 			active={section}
-			onNavigate={(id) => setSection(id as Section)}
+			onNavigate={(id) => {
+				setSection(id as Section);
+				if (id === "saved" && !opened && certs[0]) openSaved(certs[0]);
+			}}
 			sidebarTop={
 				<div className="flex gap-2 lg:block lg:space-y-2">
 					<select
@@ -500,6 +562,13 @@ const GenerateTCPage = () => {
 											options={["Yes", "No"]}
 											required={false}
 										/>
+										<SelectGroup
+											label="QR Code on Saved Certificates"
+											value={(tcData.school.showQr ?? true) ? "Yes" : "No"}
+											onChange={(e) => updateSchool("showQr", e === "Yes")}
+											options={["Yes", "No"]}
+											required={false}
+										/>
 									</div>
 									<div className="mt-8 flex justify-end">
 										<button
@@ -541,6 +610,30 @@ const GenerateTCPage = () => {
 									</div>
 								</>
 							)}
+							{section === "saved" && (
+								<SavedCertificates
+									certs={certs}
+									openedId={opened?.cert.id}
+									busy={saving}
+									onOpen={openSaved}
+									onCopy={handleCopyToForm}
+									onDelete={handleDeleteCertificate}
+									onShare={(c) =>
+										certAction("Creating the share link", async () =>
+											patchCert(c.id, await shareCertificate(c.id)),
+										)
+									}
+									onUnshare={(c) =>
+										certAction("Stopping sharing", async () => {
+											await unshareCertificate(c.id);
+											patchCert(c.id, {
+												shareToken: null,
+												shareExpiresAt: null,
+											});
+										})
+									}
+								/>
+							)}
 							{section === "template" && (
 								<div className="space-y-4">
 									<TemplatePicker
@@ -581,43 +674,58 @@ const GenerateTCPage = () => {
 					<section
 						className={`${mobileView === "form" ? "max-lg:hidden" : ""} w-full lg:w-1/2 2xl:w-7/12 h-auto lg:h-full bg-slate-200 lg:overflow-y-auto text-slate-800 flex flex-col`}
 					>
-						<div className="sticky top-0 z-10 bg-slate-200/90 backdrop-blur px-4 sm:px-8 py-3 flex flex-wrap justify-between items-center gap-3 border-b border-slate-300">
-							<p className="text-sm">
-								<span className="text-slate-500">Template: </span>
-								<span className="font-semibold">{template.name}</span>
+						{section !== "saved" ? (
+							<CertificateViewer
+								layout={layout}
+								fileName={tcData.student.studentName}
+								title={
+									<>
+										<span className="text-slate-500">Template: </span>
+										<span className="font-semibold">{template.name}</span>
+									</>
+								}
+								actions={
+									<button
+										onClick={handleSaveCertificate}
+										disabled={saving || certs.length >= MAX_SAVED}
+										title={
+											certs.length >= MAX_SAVED
+												? "All slots are used. Delete a saved certificate first."
+												: "Save a read-only copy you can share"
+										}
+										className="text-sm font-semibold px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 whitespace-nowrap transition-colors disabled:opacity-50"
+									>
+										{saving ? "Saving…" : `Save (${certs.length}/${MAX_SAVED})`}
+									</button>
+								}
+							/>
+						) : opened?.layout ? (
+							<CertificateViewer
+								key={opened.cert.id}
+								layout={opened.layout}
+								fileName={opened.data.student.studentName}
+								title={
+									<>
+										<span className="font-semibold">
+											{opened.data.student.studentName}
+										</span>
+										<span className="text-slate-500">
+											{" "}
+											· {templateAt(opened.cert.data.template)?.name}
+										</span>
+									</>
+								}
+							/>
+						) : (
+							<p className="m-8 text-sm text-slate-500">
+								{opened
+									? "This certificate's template version is no longer available."
+									: "Open a saved certificate to preview it."}
 							</p>
-							<div className="flex items-center gap-3">
-								<div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-semibold">
-									{FORMATS.map((f) => (
-										<button
-											key={f}
-											onClick={() => setFormat(f)}
-											className={`px-3 py-2 transition-colors ${format === f ? "bg-slate-800 text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}
-										>
-											{f}
-										</button>
-									))}
-								</div>
-								<div className="max-lg:hidden">{downloadButton}</div>
-							</div>
-						</div>
-						<div className="p-4 sm:p-8">
-							<FitWidth width={(PAGE.width * 96) / 25.4}>
-								<div className="flex flex-col gap-8">
-									<div className="shadow-2xl">
-										<TCPage ref={frontRef} layout={layout} />
-									</div>
-									{layout.backPage && (
-										<div className="shadow-2xl">
-											<TCPage ref={backRef} layout={layout} side="back" />
-										</div>
-									)}
-								</div>
-							</FitWidth>
-						</div>
+						)}
 					</section>
 					{/* Phones: switch between form and preview */}
-					<div className="lg:hidden sticky bottom-0 z-20 bg-white border-t border-slate-200 p-3 flex items-center justify-between gap-3">
+					<div className="lg:hidden sticky bottom-0 z-20 bg-white border-t border-slate-200 p-3 flex items-center justify-center">
 						<div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-semibold">
 							{(["form", "preview"] as const).map((v) => (
 								<button
@@ -625,11 +733,10 @@ const GenerateTCPage = () => {
 									onClick={() => setMobileView(v)}
 									className={`px-4 py-2 capitalize transition-colors ${mobileView === v ? "bg-slate-800 text-white" : "bg-white text-slate-600"}`}
 								>
-									{v}
+									{v === "form" && section === "saved" ? "List" : v}
 								</button>
 							))}
 						</div>
-						{downloadButton}
 					</div>
 				</div>
 			)}

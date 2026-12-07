@@ -12,6 +12,7 @@ const LINE = "..................................................";
 
 export const primary: Template = {
 	name: "Primary with Photo & Receipt",
+	version: 1,
 	fields: [
 		"studentName", "studentCode", "fatherName", "motherName", "residentialAddress", "district", "dateOfBirth",
 		"lastClassPassed", "classAtLeaving", "reasonForLeaving", "dateOfLeaving", "photo",

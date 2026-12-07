@@ -62,6 +62,8 @@ export interface TCLayout {
 
 export interface Template {
 	name: string;
+	version: number; // bump (and archive the old build) whenever the printed layout changes; saved TCs keep theirs
+	qrX?: number; // left edge (mm) of the verification QR when the bottom-right corner is taken
 	fields: FieldKey[]; // form inputs this template prints, in form order
 	build: (data: TCData) => TCLayout;
 }

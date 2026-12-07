@@ -93,6 +93,7 @@ const COLUMNS = {
     showHeaderLogo: "show_header_logo",
     showWatermark: "show_watermark",
     showBackPage: "show_back_page",
+    showQr: "show_qr",
 } as const satisfies Partial<Record<keyof SchoolInfo, string>>;
 
 const FIELDS = Object.keys(COLUMNS) as (keyof typeof COLUMNS)[];
@@ -185,12 +186,12 @@ export async function changePassword(current: string, next: string): Promise<voi
     if (error) throw error;
 }
 
-// Files go first (storage isn't cleared by the database), then the account; schools and
-// suggestions are removed with it by ON DELETE CASCADE
+// Files go first (storage isn't cleared by the database), then the account; schools, saved
+// certificates and suggestions are removed with it by ON DELETE CASCADE
 export async function deleteAccount(password: string): Promise<void> {
     const sb = getSupabase();
     const user = await verifyPassword(password);
-    for (const bucket of [LOGOS, "suggestions"]) {
+    for (const bucket of [LOGOS, "photos", "suggestions"]) {
         const { data: files, error } = await sb.storage.from(bucket).list(user.id, { limit: 1000 });
         if (error) throw error;
         if (files.length) {

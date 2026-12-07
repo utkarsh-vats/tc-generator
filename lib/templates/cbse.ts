@@ -113,6 +113,7 @@ const titleOf = (school: SchoolInfo) => titleCase(school.certificateTitle || "Sc
 // Style 1: society line, centred name with a small crest, contact lines, affiliation bar, Ref. No.
 export const cbseStyle1: Template = {
 	name: "CBSE Numbered (Style 1)",
+	version: 1,
 	fields: ["refNumber", ...FIELDS],
 	build: (data) => {
 		const { school, meta } = data;
@@ -166,6 +167,7 @@ export const cbseStyle1: Template = {
 // Style 2: large crest left of a bold name, affiliation in the top corner, title in a black pill, SRN
 export const cbseStyle2: Template = {
 	name: "CBSE Numbered (Style 2)",
+	version: 1,
 	fields: [...FIELDS.slice(0, 2), "srn", ...FIELDS.slice(2).filter((f) => f !== "motherName")],
 	build: (data) => {
 		const { school, meta } = data;

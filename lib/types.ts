@@ -45,6 +45,7 @@ export interface SchoolInfo {
 	showHeaderLogo?: boolean;
 	showWatermark?: boolean;
 	showBackPage?: boolean;
+	showQr?: boolean;	// verification QR on saved certificates
 };
 
 export type SavedSchools = SchoolInfo[];
