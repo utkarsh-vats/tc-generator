@@ -2,6 +2,7 @@
 
 "use client";
 import { use, useEffect, useState } from "react";
+import { Brand } from "@/components/brand";
 import { verifyCertificate, Verification } from "@/lib/certificates";
 import { formatDateLong } from "@/lib/date-utils";
 
@@ -36,7 +37,9 @@ export default function VerifyCertificatePage({ params }: { params: Promise<{ id
 		<div className="min-h-screen bg-slate-100 text-slate-800 flex items-start sm:items-center justify-center p-4">
 			<meta name="robots" content="noindex" />
 			<div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-sm p-6">
-				<p className="text-xs font-bold tracking-wider text-slate-400 uppercase mb-4">TC Generator · Verification</p>
+				<p className="text-xs font-bold tracking-wider text-slate-400 uppercase mb-4">
+					<Brand className="hover:text-slate-600" /> · Verification
+				</p>
 				{result === null ? (
 					<p className="text-sm text-slate-500">Checking…</p>
 				) : result === "missing" ? (

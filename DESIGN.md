@@ -29,6 +29,7 @@ Export: `@react-pdf/renderer` 4.9.2 (PDF), `docx` (editable Word), `html-to-imag
 | `app/v/[id]/page.tsx` | Public verification page (QR target): key facts and fingerprint |
 | `components/fit-width.tsx` | Scales fixed-width content (the A4 preview) to its container's width, never above actual size |
 | `components/app-shell.tsx` | Dashboard frame: left sidebar (app name, school switcher, grouped navigation; a top bar on small screens) and the active section |
+| `components/brand.tsx` | The "TC Generator" wordmark on every page (sidebar, login bar, share and verification pages): links to the landing page, or to the dashboard when signed in (in the dashboard it also returns to the first tab). The login page's top bar adds "← Home" |
 | `components/ui/password-fields.tsx` | New password + strength meter + confirmation (sign-up, set new password, change password) |
 | `components/account-settings.tsx` | Account → Settings: signed-in email, sign out, change password, delete account |
 | `components/ui/input-group.tsx`, `select-group.tsx` | Reusable form controls |

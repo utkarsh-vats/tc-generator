@@ -1,6 +1,7 @@
 // /components/app-shell.tsx
 
 import { ReactNode } from "react";
+import { Brand } from "@/components/brand";
 
 export interface NavItem {
 	id: string;
@@ -20,9 +21,10 @@ export function AppShell(props: {
 	return (
 		<div className="min-h-screen lg:h-screen flex flex-col lg:flex-row bg-slate-100 text-slate-800">
 			<aside className="lg:w-60 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col">
-				<p className="px-4 pt-3 pb-2 lg:px-5 lg:pt-5 lg:pb-3 text-base lg:text-lg font-extrabold tracking-tight text-slate-900">
-					TC Generator
-				</p>
+				<Brand
+					onClick={() => props.onNavigate(props.nav[0].id)}
+					className="px-4 pt-3 pb-2 lg:px-5 lg:pt-5 lg:pb-3 text-base lg:text-lg font-extrabold tracking-tight text-slate-900"
+				/>
 				{props.sidebarTop && (
 					<div className="px-3 pb-3">{props.sidebarTop}</div>
 				)}

@@ -2,6 +2,7 @@
 
 "use client";
 import { use, useEffect, useState } from "react";
+import { Brand } from "@/components/brand";
 import { CertificateViewer } from "@/components/certificate-viewer";
 import { loadSharedCertificate, openCertificate, SavedCertificate } from "@/lib/certificates";
 import { formatDateLong } from "@/lib/date-utils";
@@ -28,7 +29,7 @@ export default function SharedCertificatePage({ params }: { params: Promise<{ to
 		<div className="min-h-screen bg-slate-200 text-slate-800 flex flex-col">
 			<meta name="robots" content="noindex" />
 			<header className="bg-white border-b border-slate-200 px-4 sm:px-8 py-3 flex flex-wrap justify-between items-center gap-2">
-				<p className="font-extrabold tracking-tight">TC Generator</p>
+				<Brand className="font-extrabold tracking-tight" />
 				{shared && shared !== "missing" && (
 					<p className="text-sm text-slate-500">
 						Shared by {shared.data.school.schoolName} · link expires {formatDateLong(shared.cert.shareExpiresAt!.slice(0, 10))}
