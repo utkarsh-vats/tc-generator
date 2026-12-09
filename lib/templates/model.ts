@@ -31,7 +31,7 @@ export interface Para {
 	bold?: boolean;
 	italic?: boolean;
 	underline?: boolean;
-	band?: "box" | "pill"; // white text on black
+	band?: "box" | "pill" | "squircle"; // white text on black; pill and squircle are padded with rounded corners (square in DOCX)
 	line?: number; // line-spacing multiple of a single line (PAGE.lineFactor × size)
 	height?: number; // exact line height, pt (overrides `line`)
 	before?: number; // pt

@@ -53,7 +53,9 @@ function runs(rs: Run[], p: Para, l: TCLayout) {
 		underline: p.underline ? {} : undefined,
 		...(p.band ? { color: "FFFFFF", highlight: "black" as const } : {}),
 	};
-	return rs.flatMap((r) => {
+	// Bands are padded with no-break spaces, which (unlike plain spaces) take the black highlight
+	const pad = p.band ? [new TextRun({ ...style, text: "\u00a0\u00a0" })] : [];
+	const body = rs.flatMap((r) => {
 		if (typeof r !== "string")
 			return new TextRun({
 				...style,
@@ -64,6 +66,7 @@ function runs(rs: Run[], p: Para, l: TCLayout) {
 			});
 		return r.split("\n").map((line, i) => new TextRun({ ...style, text: line, break: i ? 1 : 0 }));
 	});
+	return [...pad, ...body, ...pad];
 }
 
 function paragraph(p: Para, l: TCLayout) {

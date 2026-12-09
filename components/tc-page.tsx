@@ -41,7 +41,7 @@ function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
 	const num = p.num && <span style={{ position: "absolute", left: 0 }}>{p.num}</span>;
 	const content = (runs: Run[]) =>
 		p.band ? (
-			<span className={`bg-black text-white ${p.band === "pill" ? "rounded-full px-[0.7em] py-[0.15em]" : ""}`}>
+			<span className={`bg-black text-white ${{ box: "", pill: "rounded-full px-[0.7em] py-[0.15em]", squircle: "rounded-[0.3em] px-[0.5em] py-[0.1em]" }[p.band]}`}>
 				<Runs runs={runs} l={l} />
 			</span>
 		) : (

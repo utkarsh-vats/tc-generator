@@ -37,6 +37,8 @@ const runs = (rs: Run[], l: TCLayout) =>
 			)
 		: " ";
 
+const ALIGN = { left: "flex-start", center: "center", justify: "flex-start", right: "flex-end" } as const;
+
 function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
 	const m = metrics(p, l);
 	const f = FONTS[m.font];
@@ -70,6 +72,35 @@ function Paragraph({ p, l }: { p: Para; l: TCLayout }) {
 				</Text>
 			</View>
 		);
+
+	// Rounded bands: a padded box, since an inline text background can't be rounded or padded. The box is
+	// taller than the line (as in the preview), so it overflows absolutely; react-pdf drops text that doesn't fit.
+	if ((p.band === "pill" || p.band === "squircle") && !p.cols && !p.leader) {
+		const pill = p.band === "pill";
+		const padding = m.size * (pill ? 0.15 : 0.1);
+		const height = m.size * 1.15 + 2 * padding;
+		return (
+			<View style={{ ...box, height: m.lineHeight }}>
+				<View
+					style={{ position: "absolute", left: mm(m.left), right: 0, top: (m.lineHeight - height) / 2, flexDirection: "row", justifyContent: ALIGN[p.align ?? "left"] }}
+				>
+					<Text
+						style={{
+							...text,
+							lineHeight: 1.15,
+							color: "white",
+							backgroundColor: "black",
+							borderRadius: pill ? m.size : m.size * 0.3,
+							paddingHorizontal: m.size * (pill ? 0.7 : 0.5),
+							paddingVertical: padding,
+						}}
+					>
+						{runs(p.runs, l)}
+					</Text>
+				</View>
+			</View>
+		);
+	}
 
 	if (!p.cols && !p.leader)
 		return (

@@ -35,7 +35,7 @@ export const slc: Template = {
 		const community = other(student.casteCategory, student.otherCasteCategory);
 		const medium = other(school.schoolMedium, school.schoolMediumCustom);
 		const status = other(school.recognitionStatus, school.recognitionStatusCustom);
-		const band = medium && `. ${medium} Medium${status ? ` (${upper(status)})` : ""} .`;
+		const band = medium && `${medium} Medium${status ? ` (${upper(status)})` : ""}`;
 
 		// Header lines sit beside the logo; the rule always clears the logo
 		const logo = (school.showHeaderLogo ?? true) && school.schoolLogoUrl ? school.schoolLogoUrl : undefined;
@@ -56,7 +56,7 @@ export const slc: Template = {
 			backPage: !!school.showBackPage,
 			body: [
 				{ runs: [school.schoolName], font: "name", size: 40, height: H.name, ...centred },
-				...(band ? [{ runs: [band], size: 16, height: H.band, band: "box", ...centred } as Para] : []),
+				...(band ? [{ runs: [band], size: 16, height: H.band, band: "squircle", ...centred } as Para] : []),
 				...(school.schoolSubtitle ? [{ runs: [school.schoolSubtitle], height: H.band, ...centred }] : []),
 				...address.map((line, i): Para => ({
 					runs: [line],
