@@ -256,8 +256,8 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 
 **Migrations (D28):**
 - `supabase/migrations/` holds every schema change as a timestamped SQL file; the Supabase CLI (pinned dev dependency) applies them.
-- New change: `npm run db:new <name>`, write the SQL, then `npm run db:push` to apply it to the linked project. Applied migrations are never edited; a fix is a new migration.
-- `20261207000000_baseline.sql` is the schema built before migrations. It was already live, so it was marked applied (`npx supabase migration repair --status applied 20261207000000`) rather than pushed.
+- New change: `npm run db:new <name>`, write the SQL, then `npm run db:push` to apply it to the linked project (the CLI targets a local Docker stack unless given `--remote`, which the script passes). Applied migrations are never edited; a fix is a new migration.
+- `20261207000000_baseline.sql` is the schema built before migrations. It was already live, so it was marked applied (`npx supabase migration repair --remote --status applied 20261207000000`) rather than pushed.
 - Ship a migration before the app code that needs it; drop old columns only once no deployed build uses them.
 - `supabase/config.jsonc` configures only the optional local stack (Docker); the hosted project is configured in the dashboard.
 
