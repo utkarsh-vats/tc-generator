@@ -2,7 +2,8 @@
 
 import { formatDateIndian, dateToWords } from "@/lib/date-utils";
 import { generateAcknowledgement } from "@/lib/acknowledgement";
-import { type Para, type Template, v } from "./model";
+import { PAGE, type Para, type Template, v } from "./model";
+import { textWidth, wrapLines } from "./metrics";
 
 const upper = (s?: string) => s?.toUpperCase() ?? "";
 const gap = (line: number): Para => ({ runs: [], line });
@@ -10,7 +11,8 @@ const gap = (line: number): Para => ({ runs: [], line });
 // Measured from the sample in Word (mm for positions, pt for line heights)
 const LOGO = { x: 8.94, y: 5.75, size: 34, textFrom: 33.4 }; // header text starts textFrom mm right of the margin
 const H = { name: 36.6, band: 18.7, address: 19.3, addressAfter: 2.2, rule: 13.5, ruleAfter: 3.2, title: 18.1, note: 18.6 };
-const ADDRESS_CHARS = 62; // characters per wrapped address line beside the logo (Cambria 14pt)
+const MARGIN_X = 12.7;
+const NAME = { size: 40, min: 28 }; // pt; a long name shrinks to fit one line, and wraps only below `min`
 
 // School Leaving Certificate, modelled on local_docs/sample/2026_04_04_5_Deepanshu.docx
 export const slc: Template = {
@@ -40,14 +42,18 @@ export const slc: Template = {
 		// Header lines sit beside the logo; the rule always clears the logo
 		const logo = (school.showHeaderLogo ?? true) && school.schoolLogoUrl ? school.schoolLogoUrl : undefined;
 		const left = logo ? LOGO.textFrom : 0;
-		const address = (school.schoolAddress || "").split("\n");
-		const addressLines = address.reduce((n, line) => n + Math.max(1, Math.ceil(line.length / ADDRESS_CHARS)), 0);
-		const beside = H.name + (band ? H.band : 0) + (school.schoolSubtitle ? H.band : 0) + addressLines * H.address + H.addressAfter;
+		const width = PAGE.width - 2 * MARGIN_X - left; // header text column, mm
+		const nameFull = textWidth(school.schoolName, "name", NAME.size);
+		const nameSize = Math.max(NAME.min, Math.min(NAME.size, (NAME.size * width * 0.99) / nameFull));
+		const name = wrapLines(school.schoolName, "name", nameSize, width);
+		const nameHeight = name.length > 1 ? nameSize * 1.2 : (H.name * nameSize) / NAME.size; // wrapped lines need room for descenders
+		const address = (school.schoolAddress || "").split("\n").flatMap((line) => wrapLines(line, "serif", 14, width));
+		const beside = name.length * nameHeight + (band ? H.band : 0) + (school.schoolSubtitle ? H.band : 0) + address.length * H.address + H.addressAfter;
 		const ruleBefore = logo ? Math.max(0, (LOGO.size * 72) / 25.4 - beside) : 0;
 		const centred = { align: "center", left, after: 0 } as const;
 
 		return {
-			margin: { top: 7.5, x: 12.7 },
+			margin: { top: 7.5, x: MARGIN_X },
 			base: { font: "text", size: 14, line: 1.15, after: 10 },
 			value: { font: "value" },
 			images: logo ? [{ src: logo, x: LOGO.x, y: LOGO.y, w: LOGO.size, h: LOGO.size }] : [],
@@ -55,7 +61,7 @@ export const slc: Template = {
 			showWatermark: !!school.showWatermark,
 			backPage: !!school.showBackPage,
 			body: [
-				{ runs: [school.schoolName], font: "name", size: 40, height: H.name, ...centred },
+				...name.map((line): Para => ({ runs: [line], font: "name", size: nameSize, height: nameHeight, ...centred })),
 				...(band ? [{ runs: [band], size: 16, height: H.band, band: "squircle", ...centred } as Para] : []),
 				...(school.schoolSubtitle ? [{ runs: [school.schoolSubtitle], height: H.band, ...centred }] : []),
 				...address.map((line, i): Para => ({

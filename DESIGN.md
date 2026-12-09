@@ -190,6 +190,10 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - **D9:** the title is a per-school `certificateTitle`, default "SCHOOL LEAVING CERTIFICATE", uppercased.
 - **D10:** label "Religion/Community", value = caste category.
 - **D13:** band "{Medium} Medium ({STATUS})" from the per-school dropdowns Medium (English / Hindi / Other) and Recognition Status (Recognised / Affiliated / Other), each with an "Other" text box. Printed white on black in a squircle (`band: "squircle"`): rounded and padded in the preview and PDF, a black highlight padded with no-break spaces in DOCX (Word can't round a highlight). The old "." padding is gone. "Heading Subtitle" stays as an optional extra line.
+- **Header fitting:** the template measures header text with `lib/templates/metrics.ts` and emits explicit lines, so the preview, PDF and DOCX break in the same places.
+  - Width tables (ASCII advance widths) take the wider of each preview/Word font and its PDF lookalike per character: Cambria vs Caladea (Cambria's digits are wider), FrankRuehl vs Frank Ruhl Libre.
+  - **School name:** shrinks from 40 pt to fit one line beside the logo; below 28 pt it wraps (balanced), with taller lines so descenders clear the band.
+  - **Address:** one field. If too wide, it splits into two balanced lines, preferring a break after a comma; longer text wraps greedily. Manual line breaks still work. The rule below the header moves down to clear the extra lines.
 - **D14:** back page is a per-school toggle (`showBackPage`).
   - PDF/DOCX: a second page with only the watermark (the logo is used even if the front watermark is off).
   - PNG: a second file, `<name>-back.png`.
