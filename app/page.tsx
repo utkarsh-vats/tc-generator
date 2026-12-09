@@ -32,7 +32,7 @@ export default function LandingPage() {
 					{/* CTA Buttons */}
 					<div className="flex flex-col sm:flex-row justify-center items-center gap-4 pt-4">
 						<Link
-							href="/generate"
+							href="/login"
 							className="px-8 py-4 bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-xl transition-all w-full sm:w-auto"
 						>
 							Start Generating →

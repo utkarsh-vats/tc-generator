@@ -8,7 +8,14 @@ import { TCData, SchoolInfo, StudentInfo, CertificateMeta } from "./types";
 import { getSupabase } from "./supabase";
 import { PAGE, TCLayout, templateAt, templateRef } from "./templates";
 
-export const MAX_SAVED = 5; // free plan; the database enforces it too
+export const FREE_SAVED = 5; // free plan; the database enforces the user's own limit too
+
+// The user's save limit: their profile's max_saved, or the free plan's when they have no profile row
+export async function loadSaveLimit(): Promise<number> {
+	const { data, error } = await getSupabase().from("profiles").select("max_saved").maybeSingle();
+	if (error) throw error;
+	return data?.max_saved ?? FREE_SAVED;
+}
 
 export interface Snapshot {
 	v: 1;

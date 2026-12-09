@@ -1,6 +1,6 @@
 # TC Generator: Design Doc
 
-> Status: decisions D1–D28 approved (see §6). Saved certificates built (§4c); schema changes go through Supabase CLI migrations (§4b).
+> Status: decisions D1–D29 approved (see §6). Saved certificates built (§4c); schema changes go through Supabase CLI migrations (§4b).
 
 ## 1. Goal
 
@@ -217,6 +217,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 - When choosing a password (sign-up and "Set New Password"), there's a Confirm Password field (a mismatch blocks submit) and a 4-step strength meter (Weak / Fair / Good / Strong). It scores length ≥ 8, mixed case, digits, symbols, and length ≥ 12. The meter is advisory; Supabase's own minimum still applies.
 - The reset link returns to `/login`, where the `PASSWORD_RECOVERY` event switches the form to "Set New Password".
 - `/generate` redirects to `/login` without a session and has a Sign out button.
+- The landing CTA opens `/login`, which goes straight to `/generate` when a session already exists (except for a password-reset link, which must stay on "Set New Password").
 - Phone sign-in is deferred, because it needs a paid SMS provider.
 
 **Data model** (`supabase/migrations/`; the baseline is the former `schema.sql`):
@@ -268,13 +269,14 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 ## 4c. Saved Certificates & Sharing (D27)
 
 - **Status:** built (D27).
-- **Save:** a "Save (n/5)" button in the live-preview bar. It copies the logo and photo to content-addressed storage, inserts the snapshot, and opens it in the Saved Certificates tab.
+- **Save:** a "Save (n/limit)" button in the live-preview bar. It copies the logo and photo to content-addressed storage, inserts the snapshot, and opens it in the Saved Certificates tab.
 - **Sidebar:** a new RECORDS group with the **Saved Certificates** tab.
   - The list is on the left; the open certificate is previewed on the right with Download.
   - Saved certificates are read-only. **Copy to form** puts the student details back into the Student tab (same school and template) for corrections.
 - **Database (baseline migration):**
   - The `certificates` table: owners can select, insert and delete, never update.
-  - A before-insert trigger enforces the limit (advisory lock per user), computes `hash` = SHA-256 of `data` in the database, and clears any share fields.
+  - **Limits (D29):** `public.profiles` holds each user's `plan` and `max_saved`; no row means the free plan (5). Users can only read their own row; changes come from the dashboard/SQL or, later, the billing webhook. Raise one user's limit with `insert into public.profiles (id, max_saved) values ('<user id>', 20) on conflict (id) do update set max_saved = excluded.max_saved;`
+  - A before-insert trigger enforces the user's limit (advisory lock per user), computes `hash` = SHA-256 of `data` in the database, and clears any share fields.
   - Sharing goes only through `share_certificate()` / `unshare_certificate()`: a random 36-hex-character token, expiring after 30 days.
   - Public lookups through security-definer functions:
     - `get_shared_certificate(token)` returns the full snapshot behind an active link.
@@ -334,6 +336,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 15. Auto-numbering of TC serial / file name (sample file name: `2026_04_04_5_Deepanshu` = date_serial_name).
 
 **Future (noted)**
+- **Paid plans (D29):** billing through SubLedger (the owner's own subscription-billing project) once it's ready. Its webhook updates `profiles.plan` / `max_saved` (with the service key); plan names, prices and limits to be decided. The app already reads limits from `profiles`, so no rework is needed there.
 - Watermark size and opacity controls (D8).
 - More templates from user suggestions (D21), plus email alerts for new suggestions.
 - Religion/Community line rules may change (D10).
@@ -374,3 +377,4 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
 | D26 | Analytics | Vercel Analytics (`@vercel/analytics`, cookieless) in the root layout; URLs keep only `utm_*` params so campaign links are attributed and auth tokens never leave the app. Share-link paths (`/c/<token>`) are generalised to `/c/[token]` and `/v/[id]` |
 | D27 | Saved certificates | Frozen JSON snapshots (5 per user, enforced in the database), read-only with Copy to form, 30-day share links, QR verification page, template versions; see §4c |
 | D28 | Migrations + QR position | Schema changes as Supabase CLI migrations (`supabase/migrations/`, manual `db push`, no GitHub auto-apply yet); per-school QR position Front / Back (bottom-centre) / Off |
+| D29 | Per-user limits + paid plans | `public.profiles` (plan, max_saved; no row = free, 5) drives the save limit in the database and the app; paid plans later via SubLedger webhooks |

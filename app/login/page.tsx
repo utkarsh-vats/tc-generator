@@ -27,12 +27,17 @@ export default function LoginPage() {
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
+		// Read before the client consumes the link: a password-reset link signs the user in, so it must stay here
+		const recovering = location.hash.includes("type=recovery") || new URLSearchParams(location.search).has("code");
+		const auth = getSupabase().auth;
 		// The password-reset email link lands here; switch to "set new password"
-		const { data } = getSupabase().auth.onAuthStateChange((event) => {
+		const { data } = auth.onAuthStateChange((event) => {
 			if (event === "PASSWORD_RECOVERY") setMode("update");
 		});
+		// Already signed in: go straight to the dashboard
+		if (!recovering) auth.getSession().then(({ data: { session } }) => session && router.replace("/generate"));
 		return () => data.subscription.unsubscribe();
-	}, []);
+	}, [router]);
 
 	const choosingPassword = mode === "signup" || mode === "update";
 

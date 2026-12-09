@@ -2,7 +2,7 @@
 
 "use client";
 import { useState } from "react";
-import { MAX_SAVED, SavedCertificate, shareUrl, verifyUrl } from "@/lib/certificates";
+import { SavedCertificate, shareUrl, verifyUrl } from "@/lib/certificates";
 import { templateAt } from "@/lib/templates";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -12,6 +12,7 @@ const button = "text-sm font-semibold px-3 py-1.5 rounded-md transition-colors d
 // Saved certificates: open one to preview it; the open one shows copy, delete and share-link controls
 export function SavedCertificates(props: {
 	certs: SavedCertificate[];
+	limit: number;
 	openedId?: string;
 	busy: boolean;
 	onOpen: (c: SavedCertificate) => void;
@@ -25,14 +26,14 @@ export function SavedCertificates(props: {
 	if (!props.certs.length)
 		return (
 			<p className="text-sm text-slate-500">
-				No saved certificates yet. Fill in a student and press <b>Save</b> in the preview bar. You can keep up to {MAX_SAVED}.
+				No saved certificates yet. Fill in a student and press <b>Save</b> in the preview bar. You can keep up to {props.limit}.
 			</p>
 		);
 
 	return (
 		<div className="space-y-3">
 			<p className="text-sm text-slate-500">
-				{props.certs.length} of {MAX_SAVED} slots used. Saved certificates can&apos;t be edited: use <b>Copy to form</b>, save the corrected
+				{props.certs.length} of {props.limit} slots used. Saved certificates can&apos;t be edited: use <b>Copy to form</b>, save the corrected
 				one, then delete the old one.
 			</p>
 			{props.certs.map((c) => {

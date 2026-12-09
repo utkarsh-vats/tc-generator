@@ -31,10 +31,11 @@ import {
 } from "@/lib/templates";
 import { FIELDS, FieldKey } from "@/lib/fields";
 import {
-	MAX_SAVED,
+	FREE_SAVED,
 	SavedCertificate,
 	deleteCertificate,
 	loadCertificates,
+	loadSaveLimit,
 	openCertificate,
 	saveCertificate,
 	shareCertificate,
@@ -71,6 +72,7 @@ const GenerateTCPage = () => {
 	const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE);
 	const [showSuggest, setShowSuggest] = useState(false);
 	const [certs, setCerts] = useState<SavedCertificate[]>([]);
+	const [saveLimit, setSaveLimit] = useState(FREE_SAVED);
 	const [opened, setOpened] = useState<{
 		cert: SavedCertificate;
 		data: TCData;
@@ -95,6 +97,9 @@ const GenerateTCPage = () => {
 			loadCertificates()
 				.then(setCerts)
 				.catch((e) => console.error("Loading saved certificates failed:", e));
+			loadSaveLimit()
+				.then(setSaveLimit)
+				.catch((e) => console.error("Loading the save limit failed:", e));
 			const schools = await loadSchools();
 			const local = loadLocalSchools().length;
 			setSavedSchools(schools);
@@ -613,6 +618,7 @@ const GenerateTCPage = () => {
 							{section === "saved" && (
 								<SavedCertificates
 									certs={certs}
+									limit={saveLimit}
 									openedId={opened?.cert.id}
 									busy={saving}
 									onOpen={openSaved}
@@ -687,15 +693,15 @@ const GenerateTCPage = () => {
 								actions={
 									<button
 										onClick={handleSaveCertificate}
-										disabled={saving || certs.length >= MAX_SAVED}
+										disabled={saving || certs.length >= saveLimit}
 										title={
-											certs.length >= MAX_SAVED
+											certs.length >= saveLimit
 												? "All slots are used. Delete a saved certificate first."
 												: "Save a read-only copy you can share"
 										}
 										className="text-sm font-semibold px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 whitespace-nowrap transition-colors disabled:opacity-50"
 									>
-										{saving ? "Saving…" : `Save (${certs.length}/${MAX_SAVED})`}
+										{saving ? "Saving…" : `Save (${certs.length}/${saveLimit})`}
 									</button>
 								}
 							/>
