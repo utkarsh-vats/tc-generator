@@ -278,7 +278,7 @@ TCData ──template.build()──▶ TCLayout ──▶ TCPage (HTML: preview,
     - `is_shared_file(path)` backs a storage policy that lets anyone read just the logo/photo of an actively shared certificate.
   - **Buckets:** a new private `photos` bucket (2 MB). The snapshot's copy of the logo goes into the `logos` bucket under its content hash; the school profile's own logo path is unchanged.
 - **QR:** the school's **QR Code on Saved Certificates** setting (`qr_position`: Front, the default / Back / Off) adds a 15 mm QR captioned "Scan to verify" that links to `/v/<id>`.
-  - **Front:** the bottom-right margin; a template can move it with `qrX` (the classic SLC places it left of the signature).
+  - **Front:** bottom-centre, below the body, on every template.
   - **Back:** bottom-centre of the back page, drawn as a layout image with `back: true` (preview, PDF and DOCX). Without a back page it falls back to the front.
   - Front is the default because verification QRs on Indian documents usually sit there, and copies often omit the back.
   - Older snapshots carry `showQr` instead; `false` reads as Off.

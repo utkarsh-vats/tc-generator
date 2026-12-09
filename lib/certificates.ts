@@ -142,8 +142,8 @@ export async function verifyCertificate(id: string): Promise<Verification | null
 export const shareUrl = (token: string) => `${location.origin}/c/${token}`;
 export const verifyUrl = (id: string) => `${location.origin}/v/${id}`;
 
-// QR (front bottom-right, or back bottom-centre) linking to the verification page, captioned "Scan to verify"
-const QR = { size: 15, right: 6, bottom: 5 }; // mm
+// QR (bottom-centre of the front or back page) linking to the verification page, captioned "Scan to verify"
+const QR = { size: 15, bottom: 5 }; // mm
 async function qrImage(url: string): Promise<string> {
 	const c = document.createElement("canvas");
 	await QRCode.toCanvas(c, url, { margin: 0, width: 300, errorCorrectionLevel: "M" });
@@ -173,7 +173,7 @@ export async function openCertificate(cert: SavedCertificate): Promise<{ data: T
 	if (position !== "off") {
 		const h = (QR.size * 344) / 300;
 		const back = position === "back" && layout.backPage; // no back page: falls back to the front
-		const x = back ? (PAGE.width - QR.size) / 2 : (template.qrX ?? PAGE.width - QR.right - QR.size);
+		const x = (PAGE.width - QR.size) / 2;
 		layout.images = [...layout.images, { src: await qrImage(verifyUrl(cert.id)), x, y: PAGE.height - QR.bottom - h, w: QR.size, h, back }];
 	}
 	return { data, layout };

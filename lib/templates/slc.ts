@@ -16,7 +16,6 @@ const ADDRESS_CHARS = 62; // characters per wrapped address line beside the logo
 export const slc: Template = {
 	name: "School Leaving Certificate (Classic)",
 	version: 1,
-	qrX: 118, // between the Prepared/Issued/Dated lines and the principal's signature
 	fields: [
 		"studentName", "fatherName", "motherName", "guardianName", "dateOfBirth", "gender", "nationality",
 		"casteCategory", "residentialAddress", "admissionNumber", "pen", "dateOfFirstAdmission", "dateOfLeaving",
